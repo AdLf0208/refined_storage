@@ -55,34 +55,212 @@ pub const RELAY_INPUT_USAGE: u32 = 8;
 /// while at least one component is delegated — see [`relay_output_usage`].
 pub const RELAY_OUTPUT_USAGE: u32 = 8;
 
-/// The four item-storage-block ids (upstream `Blocks.getItemStorageBlock` over
-/// `ItemStorageVariant`'s four finite tiers). A storage block holds its own
-/// fixed-capacity storage, not a storage disk (slice 17).
-pub const STORAGE_BLOCK_IDS: [&str; 4] = [
+/// The item-storage-block ids (upstream `Blocks.getItemStorageBlock` over
+/// `ItemStorageVariant`'s tiers). A storage block holds its own storage, not a
+/// storage disk (slice 17); the creative one has no ceiling (slice 18).
+pub const STORAGE_BLOCK_IDS: [&str; 5] = [
     "refinedstorage:1k_storage_block",
     "refinedstorage:4k_storage_block",
     "refinedstorage:16k_storage_block",
     "refinedstorage:64k_storage_block",
+    CREATIVE_STORAGE_BLOCK,
 ];
+
+/// The creative storage block (upstream `ItemStorageVariant.CREATIVE`, whose
+/// `@Nullable Long capacity` is `null`): creative-only, no recipe, no ceiling.
+pub const CREATIVE_STORAGE_BLOCK: &str = "refinedstorage:creative_storage_block";
+
+/// The detector block (upstream `common/detector/DetectorBlock`): a network node
+/// that emits a redstone signal from a comparison of a configured resource's
+/// network amount (slice 19).
+pub const DETECTOR_ID: &str = "refinedstorage:detector";
+
+/// The storage monitor block (upstream `common/storagemonitor/StorageMonitorBlock`):
+/// a network node that displays a configured resource's network amount on its
+/// front face (slice 20).
+pub const STORAGE_MONITOR_ID: &str = "refinedstorage:storage_monitor";
+
+/// The storage monitor's charge in FE per tick (upstream
+/// `DefaultEnergyUsage.STORAGE_MONITOR`).
+pub const STORAGE_MONITOR_USAGE: u32 = 4;
+
+/// The amount a non-sneaking front-face extraction takes (upstream
+/// `ItemStorageMonitorExtractionStrategy`: the resource's default max stack size).
+pub const STORAGE_MONITOR_STACK: u32 = 64;
 
 /// A storage block's capacity in items (upstream `ItemStorageVariant`, the same
 /// numbers the disks of slices 2 and 11 use). The four finite tiers share the
-/// disk capacities; the creative block has no recipe here and no ceiling, so it
-/// is not among the carried ids.
+/// disk capacities; the creative block is measured separately as `Unlimited`.
 pub fn storage_block_capacity(block: &str) -> Option<u64> {
+    if block == CREATIVE_STORAGE_BLOCK {
+        // Upstream's null capacity: no ceiling. `DiskCapacity::room` uses
+        // `u64::MAX` for the marker; the disk itself is built as `Unlimited`
+        // by [`storage_block_disk_capacity`] so its readout says so.
+        return Some(u64::MAX);
+    }
     STORAGE_BLOCK_IDS
         .iter()
-        .zip([CAPACITY_1K, CAPACITY_4K, CAPACITY_16K, CAPACITY_64K])
+        .zip([
+            CAPACITY_1K,
+            CAPACITY_4K,
+            CAPACITY_16K,
+            CAPACITY_64K,
+            u64::MAX,
+        ])
         .find_map(|(id, capacity)| (block == *id).then_some(capacity))
 }
 
-/// A storage block's FE per tick by tier (upstream `DefaultEnergyUsage`:
-/// ONE_K_STORAGE_BLOCK=2, FOUR_K=4, SIXTEEN_K=6, SIXTY_FOUR_K=8).
-pub const STORAGE_BLOCK_USAGE: [u32; 4] = [2, 4, 6, 8];
+/// A storage block's capacity as the disk model reads it: a finite room, or the
+/// creative block's no-ceiling marker.
+pub fn storage_block_disk_capacity(block: &str) -> Option<DiskCapacity> {
+    if block == CREATIVE_STORAGE_BLOCK {
+        return Some(DiskCapacity::Unlimited);
+    }
+    storage_block_capacity(block).map(DiskCapacity::Items)
+}
 
-/// The charge of storage-block tier `tier` (0 = 1k … 3 = 64k).
+/// A storage block's FE per tick by tier (upstream `DefaultEnergyUsage`:
+/// ONE_K_STORAGE_BLOCK=2, FOUR_K=4, SIXTEEN_K=6, SIXTY_FOUR_K=8,
+/// CREATIVE_STORAGE_BLOCK=16).
+pub const STORAGE_BLOCK_USAGE: [u32; 5] = [2, 4, 6, 8, 16];
+
+/// The charge of storage-block tier `tier` (0 = 1k … 3 = 64k, 4 = creative).
 pub fn storage_block_usage(tier: usize) -> u32 {
     STORAGE_BLOCK_USAGE.get(tier).copied().unwrap_or(0)
+}
+
+/// The detector's charge in FE per tick (upstream `DefaultEnergyUsage.DETECTOR`).
+pub const DETECTOR_USAGE: u32 = 2;
+
+/// The comparison a detector applies to the network's amount of its configured
+/// resource (upstream `api/network/impl/node/detector/DetectorMode`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DetectorMode {
+    Under,
+    Equal,
+    Above,
+}
+
+/// Whether a detector's comparison holds given the network amount of its
+/// configured resource (upstream `DetectorNetworkNode.isActivated`: `UNDER` is
+/// strictly less, `EQUAL` exact, `ABOVE` strictly greater than the set value).
+#[must_use]
+pub fn detector_activated(mode: DetectorMode, in_network: u64, threshold: u64) -> bool {
+    match mode {
+        DetectorMode::Under => in_network < threshold,
+        DetectorMode::Equal => in_network == threshold,
+        DetectorMode::Above => in_network > threshold,
+    }
+}
+
+/// The redstone level a detector emits (upstream `DetectorBlock.getSignal`:
+/// 15 when its `POWERED` state is set, 0 otherwise).
+#[must_use]
+pub fn detector_signal(activated: bool) -> u32 {
+    if activated { 15 } else { 0 }
+}
+
+// --- the storage monitor (slice 20) ----------------------------------------
+
+/// A stored or held resource key is `id#damage#components`; a configured item id
+/// names the whole id part, whatever the damage or components. This is the port's
+/// fuzzy-equivalent attribute handling, shared by the monitor's three rules and
+/// by the detector's id-part lookup.
+fn same_resource(key: &str, id: &str) -> bool {
+    key == id
+        || key
+            .strip_prefix(id)
+            .is_some_and(|rest| rest.starts_with('#'))
+}
+
+/// The network amount a monitor displays for its configured resource: the sum
+/// of every disk entry whose key names that id (see [`same_resource`]).
+#[must_use]
+pub fn monitor_amount<'a>(
+    entries: impl IntoIterator<Item = (&'a str, u32)>,
+    configured: Option<&str>,
+) -> u64 {
+    let Some(id) = configured else {
+        return 0;
+    };
+    entries
+        .into_iter()
+        .filter(|(key, _)| same_resource(key, id))
+        .map(|(_, count)| u64::from(count))
+        .sum()
+}
+
+/// What a right-click insert takes from the held stack (upstream
+/// `ItemStorageMonitorInsertionStrategy`): only the configured resource is
+/// accepted — by the id part of the held stack's `id#damage#components` key —
+/// and the whole stack is offered to the network. `None` refuses; `Some(n)` is
+/// how many items the network took.
+#[must_use]
+pub fn monitor_insert(configured: Option<&str>, stack_id: &str, count: u32) -> Option<u32> {
+    let id = configured?;
+    same_resource(stack_id, id).then_some(count)
+}
+
+/// What a front-face extraction takes (upstream
+/// `ItemStorageMonitorExtractionStrategy`): a full stack when `full`, else one.
+/// `None` refuses (a different resource, or nothing in the network).
+#[must_use]
+pub fn monitor_extract(
+    configured: Option<&str>,
+    key: &str,
+    available: u32,
+    full: bool,
+) -> Option<u32> {
+    let id = configured?;
+    if !same_resource(key, id) || available == 0 {
+        return None;
+    }
+    Some(available.min(if full { STORAGE_MONITOR_STACK } else { 1 }))
+}
+
+/// The action a `/refinedstorage monitor` invocation asks for. Upstream reaches the
+/// insert and extract through clicks on the block's front face; the pin draws no GUI,
+/// so the command's two trailing `word` arguments name the same rules.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MonitorAction {
+    /// No action: print the monitor's parsed readout.
+    Readout,
+    /// Insert at most `count` of the held stack.
+    Insert { count: u32 },
+    /// Extract a full stack, or one item when `one`.
+    Extract { one: bool },
+}
+
+/// Parse the command's two optional trailing `word` arguments into an action.
+/// `None` is a refused invocation (an unknown action or a non-numeric count), which
+/// the glue answers with the usage line.
+///
+/// Two `word`s replace the retired `[action:text] [arg:text]`: `text` is greedy, and
+/// the pin's `native_server.rs:usage_nodes` refuses a `text` that is not last, so the
+/// old usage was left out of the command tree and never dispatched.
+#[must_use]
+pub fn parse_monitor_action(action: &str, arg: &str) -> Option<MonitorAction> {
+    match action {
+        "" => Some(MonitorAction::Readout),
+        "insert" => arg
+            .parse::<u32>()
+            .ok()
+            .map(|count| MonitorAction::Insert { count }),
+        "extract" => Some(MonitorAction::Extract {
+            one: arg.eq_ignore_ascii_case("one"),
+        }),
+        _ => None,
+    }
+}
+
+/// A monitor's last-read state, cached for the parsed `/refinedstorage info`
+/// readout (upstream sends `cf`/`ca`/`cac` to the client for its renderer).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MonitorState {
+    pub resource: String,
+    pub amount: u64,
+    pub active: bool,
+    pub usage: u32,
 }
 
 /// The interface's intermediate storage slots (upstream `EXPORT_SLOTS = 9` in
@@ -110,6 +288,8 @@ pub enum Kind {
     Interface,
     Relay,
     StorageBlock,
+    Detector,
+    StorageMonitor,
 }
 
 impl Kind {
@@ -127,6 +307,8 @@ impl Kind {
             Kind::Interface => "refinedstorage:interface",
             Kind::Relay => "refinedstorage:relay",
             Kind::StorageBlock => STORAGE_BLOCK_IDS[0],
+            Kind::Detector => DETECTOR_ID,
+            Kind::StorageMonitor => STORAGE_MONITOR_ID,
         }
     }
 
@@ -143,6 +325,8 @@ impl Kind {
             Kind::ExternalStorage,
             Kind::Interface,
             Kind::Relay,
+            Kind::Detector,
+            Kind::StorageMonitor,
         ]
         .into_iter()
         .find(|kind| kind.block_id() == block)
@@ -160,6 +344,8 @@ impl Kind {
             Kind::Importer => Some("Importer"),
             Kind::Exporter => Some("Exporter"),
             Kind::Interface => Some("Interface"),
+            Kind::Detector => Some("Detector"),
+            Kind::StorageMonitor => Some("Storage monitor"),
             _ => None,
         }
     }
@@ -919,6 +1105,16 @@ impl<T: Stored> Disk<T> {
     pub fn unlimited() -> Self {
         Disk {
             capacity: DiskCapacity::Unlimited,
+            entries: Vec::new(),
+        }
+    }
+
+    /// An empty disk with a capacity as the block/disk item declares it. A
+    /// storage block has no component that could doctor this: its tier names
+    /// the capacity exactly (the creative tier is `Unlimited`).
+    pub fn with_capacity(capacity: DiskCapacity) -> Self {
+        Disk {
+            capacity,
             entries: Vec::new(),
         }
     }
@@ -1722,8 +1918,8 @@ pub struct Fit {
     pub stack: u32,
     pub range: u32,
     pub creative_range: bool,
-    /// Which of the four finite storage-block tiers a block is (0 = 1k …
-    /// 3 = 64k); the charge is `storage_block_usage(tier)`.
+    /// Which storage-block tier a block is (0 = 1k … 3 = 64k, 4 = creative);
+    /// the charge is `storage_block_usage(tier)`.
     pub storage_tier: usize,
 }
 
@@ -1764,6 +1960,12 @@ pub fn usage(kind: Kind, fit: Fit, disks: u32) -> u32 {
         // One storage block is one storage node, charged by its own tier
         // (DefaultEnergyUsage ONE_K..SIXTY_FOUR_K_STORAGE_BLOCK).
         Kind::StorageBlock => storage_block_usage(fit.storage_tier),
+        // The detector is an always-on network node: 2 FE/tick upstream
+        // (`DefaultEnergyUsage.DETECTOR`), independent of upgrades.
+        Kind::Detector => DETECTOR_USAGE,
+        // The monitor is an always-on network node: 4 FE/tick upstream
+        // (`DefaultEnergyUsage.STORAGE_MONITOR`), independent of upgrades.
+        Kind::StorageMonitor => STORAGE_MONITOR_USAGE,
     }
 }
 
@@ -1935,6 +2137,12 @@ impl Kind {
             // A storage block's storage is a fixed-capacity component, not a
             // container of slots; it travels on its item through its own path.
             Kind::StorageBlock => 0,
+            // The detector's config is saved NBT on its block entity, not a
+            // container of slots (slice 19).
+            Kind::Detector => 0,
+            // The monitor's configured resource is saved NBT too (slice 20);
+            // its GUI filter slot is not part of this port's machine shape.
+            Kind::StorageMonitor => 0,
         }
     }
 }
@@ -4315,8 +4523,8 @@ mod tests {
     fn a_storage_block_is_charged_by_its_tier() {
         assert_eq!(
             STORAGE_BLOCK_USAGE,
-            [2, 4, 6, 8],
-            "DefaultEnergyUsage ONE_K/FourK/SIXTEEN_K/SIXTY_FOUR_K_STORAGE_BLOCK"
+            [2, 4, 6, 8, 16],
+            "DefaultEnergyUsage ONE_K/FourK/SIXTEEN_K/SIXTY_FOUR_K/CREATIVE_STORAGE_BLOCK"
         );
         for (tier, fe) in [0, 1, 2, 3].into_iter().zip([2, 4, 6, 8]) {
             assert_eq!(storage_block_usage(tier), fe, "tier {tier}");
@@ -4363,5 +4571,302 @@ mod tests {
             }
             assert_eq!(disk.total(), capacity.min(1503));
         }
+    }
+
+    // --- slice 18: the creative storage block -------------------------------
+
+    /// The disk the block entity would build for a storage-block id.
+    fn block_disk(block: &str) -> Disk<TestItem> {
+        match storage_block_disk_capacity(block) {
+            Some(DiskCapacity::Unlimited) => Disk::unlimited(),
+            Some(DiskCapacity::Items(room)) => Disk::new(room),
+            None => Disk::new(0),
+        }
+    }
+
+    #[test]
+    fn the_creative_storage_block_has_no_capacity_ceiling() {
+        assert_eq!(
+            storage_block_disk_capacity(CREATIVE_STORAGE_BLOCK),
+            Some(DiskCapacity::Unlimited),
+            "upstream ItemStorageVariant.CREATIVE has a null capacity"
+        );
+        assert_eq!(
+            storage_block_disk_capacity("refinedstorage:64k_storage_block"),
+            Some(DiskCapacity::Items(CAPACITY_64K)),
+            "the finite tiers are unchanged"
+        );
+    }
+
+    #[test]
+    fn the_creative_storage_block_charges_sixteen_fe_per_tick() {
+        assert_eq!(
+            storage_block_usage(4),
+            16,
+            "DefaultEnergyUsage.CREATIVE_STORAGE_BLOCK"
+        );
+        assert_eq!(
+            usage(
+                Kind::StorageBlock,
+                Fit {
+                    storage_tier: 4,
+                    ..Fit::default()
+                },
+                0
+            ),
+            16,
+            "the tick charges the creative tier, not the 64k rate"
+        );
+    }
+
+    #[test]
+    fn a_creative_storage_block_takes_100000_diamonds_while_a_64k_clips() {
+        let mut creative = block_disk(CREATIVE_STORAGE_BLOCK);
+        assert_eq!(
+            creative.insert(TestItem::new("minecraft:diamond", 100_000)),
+            100_000,
+            "the creative block has no ceiling"
+        );
+        assert_eq!(creative.total(), 100_000);
+
+        let mut finite = block_disk("refinedstorage:64k_storage_block");
+        assert_eq!(
+            finite.insert(TestItem::new("minecraft:diamond", 100_000)),
+            CAPACITY_64K as u32,
+            "the 64k block clips at its own capacity"
+        );
+        assert_eq!(finite.total(), CAPACITY_64K);
+    }
+
+    #[test]
+    fn the_creative_storage_block_is_a_network_node() {
+        assert_eq!(
+            Kind::from_block(CREATIVE_STORAGE_BLOCK),
+            Some(Kind::StorageBlock),
+            "the creative tier joins the network like the four finite ones"
+        );
+    }
+
+    // Slice 19 (detector) — RED. Upstream `DetectorNetworkNode.isActivated`
+    // compares the network amount of the configured resource with a threshold.
+    #[test]
+    fn detector_modes_compare_the_network_amount_to_the_threshold() {
+        // EQUAL holds only at the exact amount.
+        assert!(
+            detector_activated(DetectorMode::Equal, 5, 5),
+            "EQUAL at 5 of 5"
+        );
+        assert!(
+            !detector_activated(DetectorMode::Equal, 4, 5),
+            "EQUAL below"
+        );
+        assert!(
+            !detector_activated(DetectorMode::Equal, 6, 5),
+            "EQUAL above"
+        );
+        // ABOVE holds strictly greater than the set value.
+        assert!(
+            detector_activated(DetectorMode::Above, 6, 5),
+            "ABOVE at 6 of 5"
+        );
+        assert!(
+            !detector_activated(DetectorMode::Above, 5, 5),
+            "ABOVE not at equal"
+        );
+        // UNDER holds strictly less than the set value.
+        assert!(
+            detector_activated(DetectorMode::Under, 4, 5),
+            "UNDER at 4 of 5"
+        );
+        assert!(
+            !detector_activated(DetectorMode::Under, 5, 5),
+            "UNDER not at equal"
+        );
+    }
+
+    #[test]
+    fn detector_signal_is_fifteen_only_when_activated() {
+        assert_eq!(
+            detector_signal(true),
+            15,
+            "DetectorBlock.getSignal when POWERED"
+        );
+        assert_eq!(
+            detector_signal(false),
+            0,
+            "DetectorBlock.getSignal when not POWERED"
+        );
+    }
+
+    #[test]
+    fn detector_energy_is_two_fe_per_tick() {
+        assert_eq!(DETECTOR_USAGE, 2, "DefaultEnergyUsage.DETECTOR");
+        assert_eq!(
+            usage(Kind::Detector, Fit::default(), 0),
+            2,
+            "the detector's own node charge"
+        );
+    }
+
+    #[test]
+    fn the_detector_is_a_network_node() {
+        assert_eq!(
+            Kind::from_block(DETECTOR_ID),
+            Some(Kind::Detector),
+            "the detector joins the network like the other machine nodes"
+        );
+    }
+
+    // --- slice 20: storage monitor (red first) ------------------------------
+
+    #[test]
+    fn a_monitor_sums_every_disk_entry_of_its_configured_resource() {
+        let entries = [
+            ("minecraft:diamond", 5u32),
+            ("minecraft:gold_ingot", 9),
+            ("minecraft:diamond#1#{}", 3),
+        ];
+        assert_eq!(
+            monitor_amount(entries, Some("minecraft:diamond")),
+            8,
+            "the same id, whatever its damage/components, is one resource"
+        );
+    }
+
+    #[test]
+    fn an_unconfigured_monitor_reports_zero() {
+        let entries = [("minecraft:diamond", 5u32)];
+        assert_eq!(
+            monitor_amount(entries, None),
+            0,
+            "no configured resource displays nothing"
+        );
+    }
+
+    #[test]
+    fn a_monitor_insert_takes_only_the_configured_resource() {
+        assert_eq!(
+            monitor_insert(Some("minecraft:diamond"), "minecraft:diamond", 7),
+            Some(7),
+            "the whole held stack of the configured resource is offered"
+        );
+        assert_eq!(
+            monitor_insert(Some("minecraft:diamond"), "minecraft:gold_ingot", 7),
+            None,
+            "ItemStorageMonitorInsertionStrategy refuses a different resource"
+        );
+        assert_eq!(
+            monitor_insert(None, "minecraft:diamond", 7),
+            None,
+            "an unconfigured monitor refuses every insert"
+        );
+    }
+
+    #[test]
+    fn a_monitor_extract_takes_a_full_stack_or_one() {
+        assert_eq!(
+            monitor_extract(Some("minecraft:diamond"), "minecraft:diamond", 70, true),
+            Some(STORAGE_MONITOR_STACK),
+            "a normal front-face click takes a full stack"
+        );
+        assert_eq!(
+            monitor_extract(Some("minecraft:diamond"), "minecraft:diamond", 70, false),
+            Some(1),
+            "a sneaking front-face click takes one"
+        );
+        assert_eq!(
+            monitor_extract(Some("minecraft:diamond"), "minecraft:diamond", 5, true),
+            Some(5),
+            "a short network gives what it has, not a full stack"
+        );
+    }
+
+    #[test]
+    fn a_monitor_extract_refuses_a_different_or_empty_resource() {
+        assert_eq!(
+            monitor_extract(Some("minecraft:diamond"), "minecraft:gold_ingot", 70, true),
+            None,
+            "extraction is only of the configured resource"
+        );
+        assert_eq!(
+            monitor_extract(Some("minecraft:diamond"), "minecraft:diamond", 0, false),
+            None,
+            "an empty network extracts nothing"
+        );
+    }
+
+    #[test]
+    fn a_monitor_charges_four_fe_per_tick_and_is_a_network_node() {
+        assert_eq!(
+            STORAGE_MONITOR_USAGE, 4,
+            "DefaultEnergyUsage.STORAGE_MONITOR"
+        );
+        assert_eq!(
+            usage(Kind::StorageMonitor, Fit::default(), 0),
+            4,
+            "the monitor's own node charge"
+        );
+        assert_eq!(
+            Kind::from_block(STORAGE_MONITOR_ID),
+            Some(Kind::StorageMonitor),
+            "the monitor joins the network like the other machine nodes"
+        );
+    }
+
+    // --- slice 21: the command's action/argument parser (red first) -----------
+
+    #[test]
+    fn a_monitor_command_without_an_action_asks_for_the_readout() {
+        assert_eq!(
+            parse_monitor_action("", ""),
+            Some(MonitorAction::Readout),
+            "the bare invocation prints the monitor's line"
+        );
+    }
+
+    #[test]
+    fn an_insert_command_parses_its_count_from_the_second_word() {
+        assert_eq!(
+            parse_monitor_action("insert", "5"),
+            Some(MonitorAction::Insert { count: 5 }),
+            "the two word arguments reach the same insert rule the clicks use"
+        );
+    }
+
+    #[test]
+    fn an_extract_command_parses_the_one_word() {
+        assert_eq!(
+            parse_monitor_action("extract", "one"),
+            Some(MonitorAction::Extract { one: true }),
+            "a sneaking click takes one item"
+        );
+        assert_eq!(
+            parse_monitor_action("extract", ""),
+            Some(MonitorAction::Extract { one: false }),
+            "a plain click takes a full stack"
+        );
+    }
+
+    #[test]
+    fn an_unknown_monitor_action_or_a_non_numeric_count_is_refused() {
+        assert_eq!(
+            parse_monitor_action("frobnicate", "5"),
+            None,
+            "an unknown action is not silently a readout"
+        );
+        assert_eq!(
+            parse_monitor_action("insert", "many"),
+            None,
+            "a non-numeric count cannot become zero items"
+        );
+    }
+
+    #[test]
+    fn a_monitor_insert_matches_the_id_part_of_a_held_resource_key() {
+        assert_eq!(
+            monitor_insert(Some("minecraft:diamond"), "minecraft:diamond#0#{}", 7),
+            Some(7),
+            "a held stack's resource key carries damage and components after the id"
+        );
     }
 }

@@ -18,22 +18,25 @@ use std::sync::{Mutex, OnceLock};
 use mod_api::item::containers::ModBlockEntityFields;
 use mod_api::{
     self, BlockDropsEvent, BlockEntityEvent, BlockEntityItemError, BlockEntityPart,
-    BlockEntityTickEvent, BlockEntityTicksEvent, BlockKey, BlockPart, BlockState, Command,
-    CommandArgumentValue, CommandInvocation, CommandSource, Component, Compound, CraftingGrid,
-    CraftingRecipeCodec, CraftingRecipeKind, ENERGY, Flow, GameMode, Hand, Host, HostSide,
-    HostTransaction, ITEM_ENERGY, ITEMS, InteractionResult, ItemDrop, ItemKey, ItemPart, ItemPlace,
-    ItemResource, ItemStack, LevelHost, LevelRef, LevelSide, LootDropsEvent, MenuClickedEvent,
-    MenuClosedEvent, MenuContainer, MenuPart, MenuRef, MenuReplace, MenuSlotBacking,
-    MenuSlotRulesEvent, ModBlockEntityView, ModContainer, ModEnergyBuffer, OnBlockPlacedByEvent,
-    OnDestroyedByPlayerEvent, PlayerRef, RegisterCommandsEvent, Registrar, RegistrationContext,
-    RightClickBlockEvent, RunModCommandEvent, Screen, ScreenEvent, ServerHost, ServerTickEvent,
-    ServerTickPhase, StateForPlacementEvent, Tag, Text, UseItemEvent, UseOnEvent, WorldPhase,
+    BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockKey, BlockPart,
+    BlockState, Command, CommandArgumentValue, CommandInvocation, CommandSource, Component,
+    Compound, CraftingGrid, CraftingRecipeCodec, CraftingRecipeKind, ENERGY, Flow, GameMode, Hand,
+    Host, HostSide, HostTransaction, ITEM_ENERGY, ITEMS, Identifier, InteractionResult, ItemDrop,
+    ItemKey, ItemPart, ItemPlace, ItemResource, ItemStack, LevelHost, LevelRef, LevelSide,
+    LootDropsEvent, MenuClickedEvent, MenuClosedEvent, MenuContainer, MenuPart, MenuRef,
+    MenuReplace, MenuSlotBacking, MenuSlotRulesEvent, ModBlockEntityView, ModContainer,
+    ModEnergyBuffer, OnBlockPlacedByEvent, OnDestroyedByPlayerEvent, PlayerRef,
+    RegisterCommandsEvent, Registrar, RegistrationContext, RightClickBlockEvent,
+    RunModCommandEvent, Screen, ScreenEvent, ServerHost, ServerTickEvent, ServerTickPhase,
+    StateForPlacementEvent, Tag, Text, UseItemEvent, UseOnEvent, WorldPhase,
 };
 
 use crate::runtime::{
-    self, Binding, CAPACITY_1K, Cursor, DRIVE_SLOTS, Delta, Destination, Disk, DiskCapacity,
-    EnergyType, Face, Fit, GRID_SLOTS, Kind, Node, Place, Plan, Promises, Refusal, Region, Stored,
-    ViewKey, WirelessUse, disk_capacity, extract, insert, network, plan_click, view_with,
+    self, Binding, CAPACITY_1K, Cursor, DETECTOR_ID, DRIVE_SLOTS, Delta, Destination, DetectorMode,
+    Disk, DiskCapacity, EnergyType, Face, Fit, GRID_SLOTS, Kind, MonitorAction, MonitorState, Node,
+    Place, Plan, Promises, Refusal, Region, STORAGE_MONITOR_ID, Stored, ViewKey, WirelessUse,
+    detector_activated, detector_signal, disk_capacity, extract, insert, monitor_amount,
+    monitor_extract, monitor_insert, network, parse_monitor_action, plan_click, view_with,
 };
 
 /// The five content ids of the slice, exactly as the content declares them.
@@ -68,10 +71,24 @@ const INTERFACE: &str = "refinedstorage:interface";
 /// network on every face but its `facing` and the output network on that face.
 const RELAY: &str = "refinedstorage:relay";
 
-/// The four finite storage-block tiers (upstream `ItemStorageVariant`). A
-/// storage block has its own fixed-capacity storage, not a disk slot; its
-/// contents travel on the block item's `refinedstorage:storage` component.
-const STORAGE_BLOCKS: [&str; 4] = runtime::STORAGE_BLOCK_IDS;
+/// The detector block (slice 19) — same id as `runtime::DETECTOR_ID`.
+const DETECTOR: &str = DETECTOR_ID;
+/// Saved-NBT fields the detector's configured resource / amount / mode live in.
+const DETECTOR_RESOURCE_KEY: &str = "DetectorResource";
+const DETECTOR_AMOUNT_KEY: &str = "DetectorAmount";
+const DETECTOR_MODE_KEY: &str = "DetectorMode";
+
+/// The storage monitor block (slice 20) — same id as `runtime::STORAGE_MONITOR_ID`.
+const MONITOR: &str = STORAGE_MONITOR_ID;
+/// The saved-NBT field the monitor's displayed resource id lives in (upstream's
+/// `StorageMonitorBlockEntity` filter, written by SHIFT+right-click on the block).
+const MONITOR_RESOURCE_KEY: &str = "MonitorResource";
+
+/// The storage-block tiers (upstream `ItemStorageVariant`): four finite ones
+/// and the creative one, which has no ceiling (slice 18). A storage block holds
+/// its own storage, not a disk slot; its contents travel on the block item's
+/// `refinedstorage:storage` component.
+const STORAGE_BLOCKS: [&str; 5] = runtime::STORAGE_BLOCK_IDS;
 /// The range upgrade (slice 6): +8 blocks each, at most four per transmitter
 /// (upstream `RangeUpgradeItem`, registered for `WIRELESS_TRANSMITTER`).
 const RANGE_UPGRADE: &str = "refinedstorage:range_upgrade";
@@ -182,10 +199,12 @@ struct Keys {
     external_storage: BlockKey,
     interface: BlockKey,
     relay: BlockKey,
-    /// The four fixed-capacity storage blocks (slice 17).
-    storage_blocks: [BlockKey; 4],
-    /// The four blocks' items, whose component carries their storage.
-    storage_block_items: [ItemKey; 4],
+    detector: BlockKey,
+    monitor: BlockKey,
+    /// The four fixed-capacity storage blocks and the creative one (slice 18).
+    storage_blocks: [BlockKey; 5],
+    /// The five blocks' items, whose component carries their storage.
+    storage_block_items: [ItemKey; 5],
     /// The five storage disk items, upstream's `ItemStorageVariant`. Which one a
     /// stack is decides its capacity (`runtime::disk_capacity`); a drive takes
     /// any of them.
@@ -216,6 +235,8 @@ impl Keys {
             (self.external_storage, Kind::ExternalStorage),
             (self.interface, Kind::Interface),
             (self.relay, Kind::Relay),
+            (self.detector, Kind::Detector),
+            (self.monitor, Kind::StorageMonitor),
         ]
         .into_iter()
         .find_map(|(key, kind)| (key == block).then_some(kind))
@@ -255,6 +276,8 @@ impl Keys {
             | Kind::ExternalStorage
             | Kind::Interface
             | Kind::Relay
+            | Kind::Detector
+            | Kind::StorageMonitor
             // A storage block's contents ride on its item through the storage
             // component, not through the machine-slots carry path.
             | Kind::StorageBlock => None,
@@ -284,6 +307,8 @@ pub(crate) fn register(registrar: &mut dyn Registrar, _cx: &RegistrationContext)
         external_storage: registrar.block_key(EXTERNAL_STORAGE),
         interface: registrar.block_key(INTERFACE),
         relay: registrar.block_key(RELAY),
+        detector: registrar.block_key(DETECTOR),
+        monitor: registrar.block_key(MONITOR),
         storage_blocks: STORAGE_BLOCKS.map(|id| registrar.block_key(id)),
         storage_block_items: STORAGE_BLOCKS.map(|id| registrar.item_key(id)),
         disks: [
@@ -357,10 +382,13 @@ pub(crate) fn register(registrar: &mut dyn Registrar, _cx: &RegistrationContext)
             EXTERNAL_STORAGE,
             INTERFACE,
             RELAY,
+            DETECTOR,
+            MONITOR,
             STORAGE_BLOCKS[0],
             STORAGE_BLOCKS[1],
             STORAGE_BLOCKS[2],
             STORAGE_BLOCKS[3],
+            STORAGE_BLOCKS[4],
         ])
         .build();
     registrar
@@ -839,7 +867,7 @@ fn live_blocks(
         let Some(tier) = storage_tier_at(host, level, pos) else {
             continue;
         };
-        let capacity = runtime::storage_block_capacity(STORAGE_BLOCKS[tier])
+        let capacity = runtime::storage_block_disk_capacity(STORAGE_BLOCKS[tier])
             .expect("every storage block id has a capacity");
         let disk = with_core(|core| {
             core.blocks
@@ -848,7 +876,7 @@ fn live_blocks(
                 .or_else(|| {
                     let entity = host.block_entity(level, pos)?;
                     let data = entity.data(host)?;
-                    let mut disk = Disk::new(capacity);
+                    let mut disk = Disk::with_capacity(capacity);
                     if let Some(Tag::List(entries)) = field(&data, STORAGE_BLOCK_KEY) {
                         let stored: Vec<Net> = compounds(entries)
                             .iter()
@@ -862,7 +890,7 @@ fn live_blocks(
                     Some(disk)
                 })
         })
-        .unwrap_or_else(|| Disk::new(capacity));
+        .unwrap_or_else(|| Disk::with_capacity(capacity));
         out.push(LiveStorageBlock { pos, disk });
     }
     out
@@ -2632,6 +2660,8 @@ impl BlockEntityPart for Network {
                     | Kind::Interface
                     | Kind::Relay
                     | Kind::StorageBlock
+                    | Kind::Detector
+                    | Kind::StorageMonitor
             )
         );
     }
@@ -2652,6 +2682,8 @@ impl BlockEntityPart for Network {
             Some(Kind::Interface) => interface_tick(host, pos, &mut event.entity),
             Some(Kind::Relay) => relay_tick(host, pos, &mut event.entity),
             Some(Kind::StorageBlock) => storage_block_tick(host, pos, &mut event.entity),
+            Some(Kind::Detector) => detector_tick(host, pos, &mut event.entity),
+            Some(Kind::StorageMonitor) => monitor_tick(host, pos, &mut event.entity),
             None => {}
         }
     }
@@ -2757,10 +2789,23 @@ impl BlockEntityPart for Network {
             | Kind::Cable
             | Kind::ExternalStorage
             | Kind::Relay
+            | Kind::Detector
+            | Kind::StorageMonitor
             // The artefact's storage-block screen is a nine-slot filter GUI the
             // pin cannot draw; the storage is driven from the network's grid.
             | Kind::StorageBlock => None,
         }
+    }
+
+    /// The storage monitor's client renderer (slice 20): draw its configured
+    /// resource as a floating item on the block's front face, upstream's
+    /// `StorageMonitorBlockEntityRenderer` surface.
+    fn block_entity_submit(
+        &self,
+        host: &dyn mod_api::ClientHost,
+        event: &mut BlockEntitySubmitEvent<'_>,
+    ) {
+        on_block_entity_submit(host, event);
     }
 }
 
@@ -3261,6 +3306,132 @@ fn storage_block_tick(
     }
 }
 
+/// A detector's tick (slice 19). Upstream's `DetectorNetworkNode.isActivated`
+/// compares the network's amount of the configured resource with the set amount
+/// under UNDER/EQUAL/ABOVE, and `DetectorBlockEntity.updateActiveness` writes the
+/// block's `POWERED` state property (15 when set, 0 otherwise). The port mirrors
+/// that boolean block state directly, so a `ctl block` read is the parsed signal.
+/// The configured resource / amount / mode live in the block entity's saved
+/// compound (the shape the detector's menu would write, seeded here by the
+/// harness with `data merge block`).
+fn detector_tick(host: &mut dyn ServerHost, pos: [i32; 3], entity: &mut ModBlockEntityView<'_>) {
+    let dimension = host.dimension().to_owned();
+    let Some(level) = host.level(&dimension) else {
+        return;
+    };
+    let resource = match field(&entity.nbt, DETECTOR_RESOURCE_KEY) {
+        Some(Tag::String(id)) => Some(id.to_string_lossy()),
+        _ => None,
+    };
+    let threshold = match field(&entity.nbt, DETECTOR_AMOUNT_KEY) {
+        Some(Tag::Int(n)) => (*n).max(0) as u64,
+        Some(Tag::Long(n)) => (*n).max(0) as u64,
+        _ => 0,
+    };
+    let mode = match field(&entity.nbt, DETECTOR_MODE_KEY) {
+        Some(Tag::String(s)) if s.to_string_lossy().eq_ignore_ascii_case("under") => {
+            DetectorMode::Under
+        }
+        Some(Tag::String(s)) if s.to_string_lossy().eq_ignore_ascii_case("above") => {
+            DetectorMode::Above
+        }
+        // Upstream's default (`DetectorNetworkNode.mode = DetectorMode.EQUAL`).
+        _ => DetectorMode::Equal,
+    };
+    let net = network_at(host, pos);
+    let disks = storages(host, level, &net).disks();
+    // A network entry's key is `id#damage#components` (`resource_key`); the
+    // detector names a resource by its item id, so match the id part. This is
+    // the port's equivalent of upstream's resource-key lookup with fuzzy mode
+    // on (the extra damage/component attributes are ignored).
+    let in_network: u64 = match resource.as_deref() {
+        Some(id) => disks
+            .iter()
+            .flat_map(|disk| disk.entries().iter())
+            .filter(|entry| {
+                let key = entry.key();
+                key == id
+                    || key
+                        .strip_prefix(id)
+                        .is_some_and(|rest| rest.starts_with('#'))
+            })
+            .map(|entry| u64::from(entry.count()))
+            .sum(),
+        None => 0,
+    };
+    let online = net.online();
+    // Upstream's `isActivated` also needs the node active (its network can pay
+    // the charge). Compute the readout before the gate so `/refinedstorage info`
+    // always reports the network's real amount, then gate the signal.
+    let paid = online && pay(host, level, &net, runtime::DETECTOR_USAGE);
+    let activated = paid && resource.is_some() && detector_activated(mode, in_network, threshold);
+    let powered = detector_signal(activated) > 0;
+    let key = (dimension, pos);
+    let previous = with_core(|core| core.detector_powered.get(&key).copied());
+    if previous != Some(powered) {
+        host.set_block_property(pos, "powered", if powered { "true" } else { "false" });
+        with_core(|core| core.detector_powered.insert(key.clone(), powered));
+    }
+    with_core(|core| {
+        core.detector_state.insert(
+            key,
+            DetectorState {
+                resource: resource.unwrap_or_else(|| "none".to_owned()),
+                threshold,
+                mode,
+                in_network,
+                powered,
+            },
+        );
+    });
+}
+
+/// A storage monitor's tick (slice 20). Upstream's `StorageMonitorBlockEntity`
+/// displays `rootStorage.get(configuredResource)` on its front face; the port
+/// caches that parsed amount and its active flag so `/refinedstorage info` and
+/// the `block_entity_submit` renderer read the same numbers. It is an always-on
+/// network node charged 4 FE/tick (`DefaultEnergyUsage.STORAGE_MONITOR`) and
+/// mirrors its activeness in the block's `active` state.
+fn monitor_tick(host: &mut dyn ServerHost, pos: [i32; 3], entity: &mut ModBlockEntityView<'_>) {
+    let dimension = host.dimension().to_owned();
+    let Some(level) = host.level(&dimension) else {
+        return;
+    };
+    let resource = match field(&entity.nbt, MONITOR_RESOURCE_KEY) {
+        Some(Tag::String(id)) => Some(id.to_string_lossy()),
+        _ => None,
+    };
+    let net = network_at(host, pos);
+    let disks = storages(host, level, &net).disks();
+    let entries: Vec<(String, u32)> = disks
+        .iter()
+        .flat_map(|disk| disk.entries().iter())
+        .map(|entry| (entry.key(), entry.count()))
+        .collect();
+    let amount = monitor_amount(
+        entries.iter().map(|(key, count)| (key.as_str(), *count)),
+        resource.as_deref(),
+    );
+    let active = net.online() && pay(host, level, &net, runtime::STORAGE_MONITOR_USAGE);
+    let key = (dimension.clone(), pos);
+    let previous = with_core(|core| core.active.get(&key).copied());
+    if previous != Some(active) {
+        host.set_block_property(pos, "active", if active { "true" } else { "false" });
+        with_core(|core| core.active.insert(key.clone(), active));
+    }
+    with_core(|core| {
+        core.monitor_state.insert(
+            key,
+            MonitorState {
+                resource: resource.unwrap_or_else(|| "none".to_owned()),
+                amount,
+                active,
+                usage: runtime::STORAGE_MONITOR_USAGE,
+            },
+        );
+    });
+}
+
 /// A relay's tick (slice 16). Upstream's `RelayBlockEntity` holds two network
 /// nodes: the input node belongs to the network on every face but `facing` and
 /// the output node to the network through `facing`. Each charges 8 FE/tick;
@@ -3644,9 +3815,10 @@ fn drive_keys(dimension: &str, drives: &[[i32; 3]]) -> Vec<DiskKey> {
 // --- a storage block's contents on its item (slice 17) ---------------------
 
 /// The capacity of a storage block tier, for the one storage node a grid reads.
-fn storage_block_capacity_of(tier: usize) -> u64 {
-    runtime::storage_block_capacity(STORAGE_BLOCKS[tier])
-        .expect("every declared storage block has a finite capacity")
+/// The creative tier's capacity is `Unlimited` (upstream's null).
+fn storage_block_capacity_of(tier: usize) -> DiskCapacity {
+    runtime::storage_block_disk_capacity(STORAGE_BLOCKS[tier])
+        .expect("every declared storage block has a capacity")
 }
 
 /// A storage block item was placed: seed the block entity's saved storage with
@@ -3661,7 +3833,7 @@ fn seed_storage_block(host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEven
         return;
     };
     let saved = event.stack.get(&StorageComponent);
-    let mut disk = Disk::new(storage_block_capacity_of(tier));
+    let mut disk = Disk::with_capacity(storage_block_capacity_of(tier));
     if let Some(saved) = saved {
         let stored: Vec<Net> = saved
             .stacks
@@ -3716,13 +3888,14 @@ fn strip_storage_from_hand(
 
 // --- the storage block's drop (slice 17) -----------------------------------
 
-/// The loot tables of the four storage blocks, as the engine names them in the
+/// The loot tables of the five storage blocks, as the engine names them in the
 /// dispatched `loot_drops` hook (`<namespace>:blocks/<id>`).
-const STORAGE_TABLES: [&str; 4] = [
+const STORAGE_TABLES: [&str; 5] = [
     "refinedstorage:blocks/1k_storage_block",
     "refinedstorage:blocks/4k_storage_block",
     "refinedstorage:blocks/16k_storage_block",
     "refinedstorage:blocks/64k_storage_block",
+    "refinedstorage:blocks/creative_storage_block",
 ];
 
 /// Upstream's `StorageBlockLootItemFunction`: the block item a player gets on a
@@ -3744,7 +3917,7 @@ pub(crate) fn on_loot_drops(host: &mut dyn ServerHost, event: &mut LootDropsEven
         core.blocks
             .remove(&(event.context.dimension.to_owned(), pos))
     })
-    .unwrap_or_else(|| Disk::new(storage_block_capacity_of(tier)));
+    .unwrap_or_else(|| Disk::with_capacity(storage_block_capacity_of(tier)));
     let stacks: Vec<Compound> = disk
         .entries()
         .iter()
@@ -4091,6 +4264,14 @@ struct Core {
     connections: HashMap<(String, [i32; 3]), u8>,
     /// The `active` state each grid was last written with.
     active: HashMap<(String, [i32; 3]), bool>,
+    /// The `powered` state each detector was last written with (slice 19).
+    detector_powered: HashMap<(String, [i32; 3]), bool>,
+    /// Each detector's last-read configuration and network comparison (slice 19),
+    /// which `/refinedstorage info` parses back.
+    detector_state: HashMap<(String, [i32; 3]), DetectorState>,
+    /// Each monitor's last-read state (slice 20), which `/refinedstorage info`
+    /// parses back and the client renderer draws.
+    monitor_state: HashMap<(String, [i32; 3]), MonitorState>,
     /// The server ticks each machine has seen, so its work falls every
     /// `work_interval` of them (upstream's throttled ticker).
     work: HashMap<(String, [i32; 3]), u64>,
@@ -4113,6 +4294,17 @@ struct Core {
     /// `block_drops` (slice 10). One entry: two player breaks cannot interleave
     /// inside one `destroyBlock`.
     carried: Option<Carried>,
+}
+
+/// A detector's last-read configuration and comparison (slice 19), cached by
+/// its tick so `/refinedstorage info` can report the parsed values.
+#[derive(Clone)]
+struct DetectorState {
+    resource: String,
+    threshold: u64,
+    mode: DetectorMode,
+    in_network: u64,
+    powered: bool,
 }
 
 /// What a broken machine's drop carries: where it broke, which tick, and the
@@ -4315,6 +4507,16 @@ pub(crate) fn on_register_commands(event: &mut RegisterCommandsEvent<'_>) {
     event.commands.push(Command::new(
         "refinedstorage relay <pos:block_pos> [state:text]",
     ));
+    // The storage monitor's parsed readout, insert and extract (slice 20, repaired
+    // in slice 21): its upstream filter slot and front-face clicks are a GUI the
+    // pin cannot draw, so the same rules are exercised here, like
+    // `/refinedstorage relay`. Both trailing arguments are `word`, not `text`:
+    // `native_server.rs:usage_nodes` refuses a greedy `text` that is not last, so
+    // the old `[action:text] [arg:text]` usage was never registered (defect fixed
+    // under `## Upstream defects fixed` in notes.md).
+    event.commands.push(Command::new(
+        "refinedstorage monitor <pos:block_pos> [action:word] [arg:word]",
+    ));
     // The network's buffer, filled through the capability an FE cable uses.
     // Upstream's controller is filled by its neighbours; the harness has no FE
     // generator, so this command is the source, as `/refinedstorage info` is
@@ -4355,6 +4557,35 @@ pub(crate) fn on_run_mod_command(
     }
     if sub == "grid" {
         grid_buffer(host, event.source);
+        return Flow::Cancel;
+    }
+    if sub == "monitor" {
+        let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos") else {
+            feedback(
+                host,
+                "Usage: /refinedstorage monitor <x> <y> <z> [insert <count>|extract [one]]",
+            );
+            return Flow::Cancel;
+        };
+        // A `word` arrives as `String` exactly as a `text` did (`command/mod.rs`):
+        // the dispatcher validated and delivered the tokens; the pure rule names
+        // the action and refuses an unknown one.
+        let action = match event.command.argument("action") {
+            Some(CommandArgumentValue::String(s)) => s.as_str(),
+            _ => "",
+        };
+        let arg = match event.command.argument("arg") {
+            Some(CommandArgumentValue::String(s)) => s.as_str(),
+            _ => "",
+        };
+        let Some(action) = parse_monitor_action(action, arg) else {
+            feedback(
+                host,
+                "Usage: /refinedstorage monitor <x> <y> <z> [insert <count>|extract [one]]",
+            );
+            return Flow::Cancel;
+        };
+        monitor_cmd(host, event.source, *pos, action);
         return Flow::Cancel;
     }
     if sub == "relay" {
@@ -4610,6 +4841,204 @@ fn relay_config(host: &mut dyn ServerHost, pos: [i32; 3], set: Option<bool>) {
     );
 }
 
+/// The storage monitor's parsed readout and its insert/extract, through
+/// `/refinedstorage monitor <pos> [action] [arg]`. Upstream inserts by
+/// right-clicking a held stack of the configured resource, extracts a full
+/// stack (or one, sneaking) by left-clicking the front face, and configures the
+/// displayed resource in a filter slot; the pin draws no such GUI, so the same
+/// runtime rules are exercised by this command (the port's established harness
+/// addition, like `/refinedstorage info` and `/refinedstorage relay`). The action
+/// is the pure [`MonitorAction`] parsed by `runtime::parse_monitor_action`.
+fn monitor_cmd(
+    host: &mut dyn ServerHost,
+    source: &CommandSource,
+    pos: [i32; 3],
+    action: MonitorAction,
+) {
+    if kind_at(host, pos) != Some(Kind::StorageMonitor) {
+        feedback(host, "No storage monitor there.");
+        return;
+    }
+    let state = with_core(|core| {
+        core.monitor_state
+            .get(&(host.dimension().to_owned(), pos))
+            .cloned()
+    });
+    let Some(state) = state else {
+        feedback(host, "Storage monitor: not yet read by a tick.");
+        return;
+    };
+    let configured = (state.resource != "none").then_some(state.resource.as_str());
+    match action {
+        MonitorAction::Readout => info(host, pos),
+        MonitorAction::Insert { count } => {
+            let Some(uuid) = player_of(host, source, "Only a player holds items to insert.") else {
+                return;
+            };
+            let place = ItemPlace::PlayerHand {
+                player: uuid,
+                hand: Hand::Main,
+            };
+            let Some(stack) = place.stack(host) else {
+                feedback(host, "No item in the main hand.");
+                return;
+            };
+            let id = resource_key(host, &stack);
+            let count = count.min(stack.count());
+            let Some(take) = monitor_insert(configured, &id, count) else {
+                feedback(
+                    host,
+                    &format!("Storage monitor: refused {id}, not the configured resource."),
+                );
+                return;
+            };
+            let Some(level) = host.level(host.dimension()) else {
+                return;
+            };
+            let net = network_at(host, pos);
+            let storages = storages(host, level, &net);
+            let mut disks = storages.disks();
+            let dimension = host.dimension().to_owned();
+            let moved = host
+                .transaction(|host, tx| {
+                    let moved = deposit_from(host, tx, &place, take, &mut disks);
+                    storages.write_back(host, tx, level, &dimension, &disks);
+                    Ok::<u32, mod_api::PlayerDataRefusal>(moved)
+                })
+                .unwrap_or(0);
+            feedback(
+                host,
+                &format!(
+                    "Storage monitor: inserted {moved} {id} (network now {}).",
+                    {
+                        let entries: Vec<(String, u32)> = disks
+                            .iter()
+                            .flat_map(|d| d.entries().iter())
+                            .map(|e| (e.key(), e.count()))
+                            .collect();
+                        monitor_amount(entries.iter().map(|(k, c)| (k.as_str(), *c)), configured)
+                    }
+                ),
+            );
+        }
+        MonitorAction::Extract { one } => {
+            let Some(uuid) = player_of(host, source, "Only a player can receive an extraction.")
+            else {
+                return;
+            };
+            let Some(level) = host.level(host.dimension()) else {
+                return;
+            };
+            let net = network_at(host, pos);
+            let storages = storages(host, level, &net);
+            let mut disks = storages.disks();
+            let entries: Vec<(String, u32)> = disks
+                .iter()
+                .flat_map(|d| d.entries().iter())
+                .map(|e| (e.key(), e.count()))
+                .collect();
+            let amount = monitor_amount(entries.iter().map(|(k, c)| (k.as_str(), *c)), configured);
+            let key = entries
+                .iter()
+                .find(|(key, _)| {
+                    configured.is_some_and(|c| {
+                        key == c || key.strip_prefix(c).is_some_and(|r| r.starts_with('#'))
+                    })
+                })
+                .map(|(key, _)| key.clone());
+            let want = key
+                .as_deref()
+                .and_then(|k| monitor_extract(configured, k, amount as u32, !one))
+                .unwrap_or(0);
+            if want == 0 {
+                feedback(
+                    host,
+                    "Storage monitor: nothing of the configured resource to extract.",
+                );
+                return;
+            }
+            let key_ref = key.as_deref().unwrap_or("");
+            let dimension = host.dimension().to_owned();
+            let moved = host
+                .transaction(|host, tx| {
+                    let got = withdraw_to_inventory(host, tx, &mut disks, key_ref, want, uuid);
+                    storages.write_back(host, tx, level, &dimension, &disks);
+                    Ok::<u32, mod_api::PlayerDataRefusal>(got)
+                })
+                .unwrap_or(0);
+            feedback(
+                host,
+                &format!(
+                    "Storage monitor: extracted {moved} {key_ref} (network now {}).",
+                    {
+                        let entries: Vec<(String, u32)> = disks
+                            .iter()
+                            .flat_map(|d| d.entries().iter())
+                            .map(|e| (e.key(), e.count()))
+                            .collect();
+                        monitor_amount(entries.iter().map(|(k, c)| (k.as_str(), *c)), configured)
+                    }
+                ),
+            );
+        }
+    }
+}
+
+/// The client renderer (slice 20): draw the configured resource as a floating
+/// item on the monitor's front face, the shape upstream's
+/// `StorageMonitorBlockEntityRenderer` draws. The configured id travels on the
+/// block entity to the client; the pose starts at the block's corner, so the
+/// item is centred, turned to the block's `facing` and set a little forward.
+/// Kept geometry makes an idle monitor cost no per-frame call into the mod.
+pub(crate) fn on_block_entity_submit(
+    host: &dyn mod_api::ClientHost,
+    event: &mut BlockEntitySubmitEvent<'_>,
+) {
+    use mod_api::HostBlockStates;
+    if Kind::from_block(event.block) != Some(Kind::StorageMonitor) {
+        return;
+    }
+    let Some(Tag::String(id)) = field(&event.entity.nbt, MONITOR_RESOURCE_KEY) else {
+        return;
+    };
+    let id = id.to_string_lossy();
+    let states = host.block_states();
+    let active = event.state.property(&states, "active").ok().flatten() == Some("true");
+    if !active || id == "none" {
+        return;
+    }
+    let Some(key) = Identifier::parse(&id)
+        .ok()
+        .and_then(|id| host.item_key(&id))
+    else {
+        return;
+    };
+    let stack = ItemStack::of(key);
+    let facing = event
+        .state
+        .property(&states, "facing")
+        .ok()
+        .flatten()
+        .unwrap_or("north");
+    let yaw = match facing {
+        "east" => 90.0,
+        "south" => 180.0,
+        "west" => 270.0,
+        _ => 0.0,
+    };
+    event.draw.push();
+    event.draw.translate([0.5, 0.55, 0.5]);
+    event
+        .draw
+        .rotate_about([0.0, 1.0, 0.0], yaw, [0.0, 0.0, 0.0]);
+    event.draw.translate([0.0, 0.0, 0.45]);
+    let _ = event
+        .draw
+        .item(&stack, mod_api::ItemDisplayContext::Fixed, None, 0);
+    event.draw.pop();
+    event.draw.keep();
+}
+
 fn info(host: &mut dyn ServerHost, pos: [i32; 3]) {
     if kind_at(host, pos).is_none() {
         feedback(host, "No Refined Storage network block there.");
@@ -4777,16 +5206,24 @@ fn info(host: &mut dyn ServerHost, pos: [i32; 3]) {
             .find(|block| block.pos == pos)
             .map_or(0, |block| block.disk.total());
         let capacity = storage_block_capacity_of(tier);
+        // Finite tiers print their room as a number (the slice-17 readouts);
+        // the creative tier has no room, so it prints `unlimited` — the value
+        // the in-game assertion parses, as it does for the creative disk.
+        let room = match capacity {
+            DiskCapacity::Items(items) => items.to_string(),
+            DiskCapacity::Unlimited => "unlimited".to_owned(),
+        };
         let name = match tier {
             0 => "1k",
             1 => "4k",
             2 => "16k",
-            _ => "64k",
+            3 => "64k",
+            _ => "creative",
         };
         feedback(
             host,
             &format!(
-                "Storage block at {},{},{}: {name}, {stored}/{capacity} items, {} FE/tick",
+                "Storage block at {},{},{}: {name}, {stored}/{room} items, {} FE/tick",
                 pos[0],
                 pos[1],
                 pos[2],
@@ -4810,6 +5247,57 @@ fn info(host: &mut dyn ServerHost, pos: [i32; 3]) {
                 pos[0], pos[1], pos[2], facing, resources
             ),
         );
+    }
+    if kind_at(host, pos) == Some(Kind::Detector) {
+        let state = with_core(|core| core.detector_state.get(&(dimension.clone(), pos)).cloned());
+        match state {
+            Some(state) => {
+                let mode = match state.mode {
+                    DetectorMode::Under => "under",
+                    DetectorMode::Equal => "equal",
+                    DetectorMode::Above => "above",
+                };
+                feedback(
+                    host,
+                    &format!(
+                        "Detector at {},{},{}: {} {} {}, network {}, {}, {} FE/tick",
+                        pos[0],
+                        pos[1],
+                        pos[2],
+                        state.resource,
+                        state.threshold,
+                        mode,
+                        state.in_network,
+                        if state.powered {
+                            "powered"
+                        } else {
+                            "unpowered"
+                        },
+                        runtime::DETECTOR_USAGE,
+                    ),
+                );
+            }
+            None => feedback(host, "Detector: not yet read by a tick."),
+        }
+    }
+    if kind_at(host, pos) == Some(Kind::StorageMonitor) {
+        let state = with_core(|core| core.monitor_state.get(&(dimension.clone(), pos)).cloned());
+        match state {
+            Some(state) => feedback(
+                host,
+                &format!(
+                    "Storage monitor at {},{},{}: {} {}, {}, {} FE/tick",
+                    pos[0],
+                    pos[1],
+                    pos[2],
+                    state.resource,
+                    state.amount,
+                    if state.active { "active" } else { "inactive" },
+                    state.usage,
+                ),
+            ),
+            None => feedback(host, "Storage monitor: not yet read by a tick."),
+        }
     }
     if kind_at(host, pos) == Some(Kind::Interface) {
         let Some(level) = host.level(host.dimension()) else {

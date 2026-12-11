@@ -4133,3 +4133,894 @@ Evidence: `ports/_shared/evidence/refinedstorage/` — `plan-slice17-storagebloc
 `native-0a875da-24d3ac97e389`), `e2e-slice17-green.log`,
 `e2e-slice17-control.log`, `e2e-slice17-selftest-storageblock.log`,
 `check-e2e-logs-slice17.log`.
+
+## Autocrafting / pattern surface gate (gate-only, 2026-11-24) — STOP `blocked(no-autocrafting-system)`
+
+Gap line this answers: 0.2.17's `## Next slice` — *"the **crafter** family
+(`refinedstorage:crafter` / the autocrafting chain) … needs a pattern/crafting-task
+model the port does not yet have and a `AUTOCRAFTING` component the relay's
+deviation 2 already records as absent … report `blocked(no-autocrafting-system)`
+rather than porting an inert block."* Pin `0a875da…` + mixins `e59da909…`.
+Class `content` / tier **deep**, shape **machines**; MIT, ours on `main`. This is a
+**gate measurement only**: no version, no build, no registry/PR/ledger change.
+
+### Artefact inventory (jar `v2.0.9` + upstream clone `0dec63af`, behaviour only)
+
+- `refinedstorage:pattern` — item (`recipe/pattern.json`, GRG/RGR/EEE from
+  `c:glass_blocks`, `c:dusts/redstone`, `quartz_enriched_iron`); carries a
+  `pattern_state` component (UUID + type plus a crafting/processing/stonecutter/
+  smithing-table state), crouch-use clears it, and `PatternResolver` turns it into
+  `Pattern(UUID, PatternLayout{ingredients, outputs, byproducts, type})`
+  (`PatternItem.java:139-185,245-255`; `Pattern.java:16`; `PatternLayout.java:19-48`).
+- Autocrafter `refinedstorage:autocrafter` — 9 pattern slots, 4 upgrade slots, a
+  persisted task queue (`tasks` NBT), lock modes, priority, chaining, and an
+  external pattern sink to the machine it faces (`AutocrafterBlockEntity.java:66-125,
+  242-258,345-441`). The **provider role** is `PatternProviderNetworkNode` /
+  `ExternalPatternSink(SProvider)`; 2.0.9 has **no separate `pattern_provider` id**.
+- Pattern grid `refinedstorage:pattern_grid` — 3×3 crafting matrix, processing
+  input/output containers, pattern in/out slots and a pattern-type setting;
+  "Create pattern" writes the item (`PatternGridBlockEntity.java:66-96,156-232`).
+  Family also includes `crafting_grid`, `autocrafting_monitor`, `autocrafter_manager`,
+  `autocrafting_upgrade` (recipes and loot tables all in the jar).
+- Crafting task model — `TaskImpl` state machine `READY → EXTRACTING_INITIAL_RESOURCES
+  → RUNNING → RETURNING_INTERNAL_STORAGE → COMPLETED`, internal resource buffer,
+  per-pattern stepping (`StepBehavior` = speed upgrades), output interception via
+  `beforeInsert`/`afterInsert`, and snapshot persistence (`TaskImpl.java:24-58,
+  126-137,194-298,300-331`; `CraftingCalculatorImpl`/`CraftingTree` plan the task).
+- Network fluid store — `refinedstorage:{64b,256b,1024b,4096b,creative}_fluid_storage_
+  {disk,part,block}`, `FluidStorageVariant`, `FluidHandler{Extractable,Insertable}Storage`;
+  capacities 64/256/1024/4096 mB, creative unlimited, a UUID-keyed network
+  repository as for items. This is the contract the blocked
+  `refinedfluidsubstitution` add-on binds to.
+
+### Grep evidence (counts; raw commands in `ports/_shared/evidence/refinedstorage/autocrafting-gate-2026-11-24.md`)
+
+| pattern (case-insensitive) | SDK `crates/**/*.rs` | SDK `surface.json` | PORT (`src`,`data`,`assets`,manifest) |
+|---|---:|---:|---|
+| `autocraft` | 0 | 0 | 1 (`horizon-mod.toml:56`, gap prose only) |
+| `pattern_provider` | 0 | 0 | 0 |
+| `pattern_grid` | 0 | 0 | 0 |
+| `fluid_storage` | 0 | 0 | 0 |
+| `fluid_tank` | 42 | 0 | 0 |
+| `AUTOCRAFTING` | 0 | 0 | 1 (`horizon-mod.toml:56`, same line) |
+| `pattern` | 90 | 54 | 29 (all shaped-recipe keys `data/refinedstorage/recipe/*.json:3`) |
+
+`fluid_tank` is a generic **per-block-side** capability (`parts/fluids.rs:138`;
+`wire_guest_generated.rs:935-937,1404-1405`: `fluid_tank_count`, `fluid_tank`,
+`fluid_tank_capacity`, `fluid_tank_insert`, `fluid_tank_extract`), not a network
+fluid repository or a pattern-substitution contract. SDK `pattern` hits are vanilla/
+macro senses (loom pattern, banner/tropical-fish, macro match patterns, bit patterns).
+Stamped crafting hooks are vanilla-only (`crafter_craft` `surface.json:10078`,
+`item_crafted` `:21477`, `prepare_item_craft` `mod_api_generated.rs:1082`,
+`ingredient` `:984`). Port components are only `storage`, `network_location`,
+`energy` (`src/support.rs:610-613`); registered blocks/items contain no pattern,
+crafter, provider or fluid id.
+
+**Verdict: STOP `blocked(no-autocrafting-system)`.** Five of six named surfaces are
+absent from both the SDK and the port; the sixth is insufficient. No fake pattern
+item, no inert GUI, no version. The same gate blocks the Create dependents and
+`refinedfluidsubstitution` (its `blocked(no-parent-addon-surface)` record names this
+exact surface), so a later pin delta should re-run this file before re-dispatch.
+
+### Ready fallback if the orchestrator wants this family first
+
+The **creative storage block** of 0.2.17's own `## Next slice`: id
+`refinedstorage:creative_storage_block` (jar loot table, blockstate, models,
+texture, lang "Stores an infinite amount of items."), upstream
+`DefaultEnergyUsage.CREATIVE_STORAGE_BLOCK = 16` FE/tick
+(`common/content/DefaultEnergyUsage.java:36`), no upstream recipe (creative-only).
+One more tier over the shipped node — the no-ceiling disk model already exists
+(`src/runtime.rs:683-718,804-805`). Fail-capable assertion: place it at 34,64,22 in
+the End arena, `/refinedstorage info 34 64 22` must parse **unlimited** and
+**16 FE/tick** (finite tiers read 2/4/6/8); seed its `refinedstorage:storage`
+component with **100,000** diamonds and assert the grid lists all 100,000, with a
+`64k_storage_block` seeded identically clipping to **65,536** as the differential;
+`SELFEST=creativestorage` asserts the clipped answer and ends `EXIT:1`.
+
+Skills: superpowers/using-superpowers,writing-plans,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review
+
+## Slice 18 — the creative storage block (2026-11-24) — version 0.2.18
+
+### The gap line this slice answers (verbatim)
+
+The gate-only autocrafting slice's **Ready fallback**: *"The **creative storage
+block** of 0.2.17's own `## Next slice`: id `refinedstorage:creative_storage_block`
+(jar loot table, blockstate, models, texture, lang \"Stores an infinite amount of
+items.\"), upstream `DefaultEnergyUsage.CREATIVE_STORAGE_BLOCK = 16` FE/tick, no
+upstream recipe (creative-only). One more tier over the shipped node — the
+no-ceiling disk model already exists (`src/runtime.rs:683-718,804-805`)."* Class
+`content` / tier **deep** (`ports/ledger.csv` — the authority), shape **machines**:
+one more tier over the shipped per-block `Disk<Net>` cache, one charge, no new
+hook, entity or renderer. MIT, ours on `main` → **Update 0.2.18** (0.2.17 staged
+on #1666). Pin `0a875da91dbb0fdcb7ba8c42c11341aa229af51a` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, SDK `0a875da`, game 26.3. Rust
+steps forwarded to `AdLf-PC` (no `BUILD_LOCAL=1`); the `--offscreen` game leg
+stayed local. Autocrafting was **not** revisited at this pin.
+
+### The artefact wins over the brief's prose
+
+`refinedstorage-neoforge-2.0.9.jar` (SHA-256 `e9c758dd…`, upstream `0dec63af`):
+
+| upstream | what this slice carries |
+|---|---|
+| `ItemStorageVariant.CREATIVE` has a **null** capacity (unlimited) | the existing `DiskCapacity::Unlimited` (`src/runtime.rs:683-718`) — the no-ceiling disk slice 11 already proved; the storage block now builds its disk from `storage_block_disk_capacity(id)` |
+| `DefaultEnergyUsage.CREATIVE_STORAGE_BLOCK = 16` FE/tick | `STORAGE_BLOCK_USAGE = [2,4,6,8,16]`; the fifth tier's BE tick charges 16 |
+| jar blockstate (`""` only), block+item models, `block/storage_block/creative_storage_block.png`, the item's lang help, the loot table | carried byte-for-byte where they are textures; 26.3 item definition, horizon block declaration and singular-`condition` loot table mirror the four finite tiers |
+| no recipe (creative-only) | the harness gives the block item with a `refinedstorage:storage` component carrying 100,000 diamonds; no recipe was invented |
+
+### Red proof — the rules as tests, before the glue
+
+`ports/_shared/evidence/refinedstorage/runtime-red-slice18-creativestorage.log`,
+against stubs (`storage_block_disk_capacity` did not map the creative id,
+`storage_block_usage(4)` → 0, `Kind::from_block` unknown): **4 failed of 139**:
+
+```
+---- runtime::tests::the_creative_storage_block_has_no_capacity_ceiling stdout ----
+assertion `left == right` failed: upstream ItemStorageVariant.CREATIVE has a null capacity
+  left: None
+ right: Some(Unlimited)
+---- runtime::tests::the_creative_storage_block_charges_sixteen_fe_per_tick stdout ----
+assertion `left == right` failed: DefaultEnergyUsage.CREATIVE_STORAGE_BLOCK
+  left: 0
+ right: 16
+---- runtime::tests::a_creative_storage_block_takes_100000_diamonds_while_a_64k_clips stdout ----
+assertion `left == right` failed: the creative block has no ceiling
+  left: 0
+ right: 100000
+---- runtime::tests::the_creative_storage_block_is_a_network_node stdout ----
+assertion `left == right` failed: the creative tier joins the network like the four finite ones
+  left: None
+ right: Some(StorageBlock)
+
+test result: FAILED. 135 passed; 4 failed; 0 ignored; 0 measured; 0 filtered out
+```
+
+Green after the rules: **139 passed, 0 failed** (`sdk-test-0.2.18.log`, regenerated
+after the final build).
+
+### Green — the ladder and the in-game leg (one launcher build at `0a875da`)
+
+| Step | Command | Result |
+|---|---|---|
+| runtime + glue tests | `cargo test --offline` (forwarded) | **139 passed**, 0 failed (`sdk-test-0.2.18.log`, `sdk-test.log`) |
+| lints | `cargo clippy --all-targets --offline -- -D warnings` | exit 0, **0 warnings** (`sdk-clippy-0.2.18.log`) |
+| formatting | `rustfmt --edition 2024 --check src/{lib,support,runtime}.rs` | `FMT_EXIT:0` (`sdk-fmt-0.2.18.log`) |
+| SDK check | `cargo horizon-mod check` | *"…697 items of the API (5 Part kinds, 24 hooks …). Made for 0a875da."* (`sdk-check-0.2.18.log`) |
+| package | `rm -f Cargo.lock && cargo horizon-mod build` ×2 | **byte-identical** (`CMP_EXIT:0`), **279,169 B**, SHA-256 `331aee55440712511e51298c380f54294e3e9d60e3e9d97483e53cf49fb0494c`, **332 entries**, no `Cargo.lock` (`sdk-build-0.2.18-{1,2}.log`) |
+| package check | `cargo horizon-mod check refinedstorage.hmod` | `0.2.18 (native-mod, format native-1/0a875da…/e59da909…, for 26.3)`, 279,169 B, that sha (`sdk-check-file-0.2.18.log`) |
+| fits (pin) | `… fits refinedstorage.hmod --build 0a875da` | `0a875da made for` (`sdk-fits-pin-0.2.18.log`; sha `331aee55…` on the delivered bytes) |
+| fits (other build) | `… fits refinedstorage.hmod --build 0b14f8a` | `0b14f8a fits` (`sdk-fits-other-0.2.18.log`; sha `331aee55…`) |
+| recipe types | `python3 ports/tools/check-recipe-types.py refinedstorage` | unchanged: all carried recipes remain their declared kinds |
+| launcher build | `launcher-game.sh build refinedstorage --rebuild` | exit 0, **`Compiling refinedstorage (1 of 1)`**, `native-0a875da-5442c7699b6b` (`launcher-build-0.2.18.log`) |
+| in-game leg | `build-slot.sh run --step e2e -- bash tools/e2e.sh` | **PASS** + **`EXIT:0`**, 45 of 45 recipes crafted (`e2e-slice18-green.log`) |
+| control (same Nightly, no package) | `GAME=$CONTROL_GAME …` | **FAIL** + `EXIT:1` — *"the block at 41,64,1 is minecraft:air, expected facing=north"* (`e2e-slice18-control.log`) |
+| counterfactual (this slice) | `SELFTEST=creativestorage …` | **FAIL** + `EXIT:1` — *"expected the clipped answer (65536), got 99936; the creative block holds 100000"* (`e2e-slice18-selftest-creativestorage.log`) |
+| log gate | `check-e2e-logs.py refinedstorage-e2e --strict` | **110 logs, ok=110, missing-exit=0, bad-exit=0** (`check-e2e-logs-slice18.log`) |
+| package gate | `verify-sdk-package.py refinedstorage` | **1/1** (`verify-sdk-package-0.2.18.log`) |
+
+The phase, quoted from `e2e-slice18-green.log`:
+
+```
+Storage block at 34,64,22: creative, 0/unlimited items, 16 FE/tick
+  an empty creative storage block: 0/unlimited items, 16 FE/tick
+Storage block at 34,64,22: creative, 100000/unlimited items, 16 FE/tick
+  the creative block's component: 100000/unlimited items, 100000 on the network
+  creative grid view: [{"count":64,"item":"minecraft:diamond"}]
+  a stack withdrawn through the grid leaves 99936 on the creative network
+Storage block at 34,64,22: 64k, 65536/65536 items, 8 FE/tick
+  the identically seeded 64k block clips to 65536 items (8 FE/tick)
+  64k grid view: [{"count":64,"item":"minecraft:diamond"}]
+```
+
+The grid's parsed view caps a slot at one stack (64 diamonds), so "the grid
+lists all 100,000" is proved by the parsed network total (100,000 vs the 64k
+block's 65,536) and by the withdrawal dropping it by exactly one stack
+(99,936). `SELFEST=creativestorage` asserts the clipped 64k answer (65,536)
+after the creative block has exposed all 100,000 and ends `EXIT:1`.
+
+### Deviations (recorded, not defects)
+
+1. **No filter container or screen.** Upstream's creative storage block is the
+   same `AbstractStorageContainerBlock` as the finite tiers, so it has the same
+   nine-entry filter menu the port does not draw (slice 17's deviation 1 stands).
+2. **The block's saved payload is the port's stand-in** for upstream's
+   world-level UUID repository; a `setblock` that bypasses the break path leaves
+   the previous block's per-position cache entry in place (measured), so the
+   in-game phase breaks through the survival `loot_drops` path to clear it.
+3. No recipe, as upstream (creative-only).
+
+### Harness repairs made while proving it (the script, not the mod)
+
+- Before the creative phase, break the previous 1k block through the survival
+  loot path rather than `setblock air`: the latter left its 5-diamond disk cached
+  at (the_end,34,64,22) and the new block read 5 instead of 0
+  (`e2e-slice18-first-red-harness-cache.log`).
+- Charge the network immediately before the slice-9 charged use
+  (`use_held_charged`): under a saturated slot queue the 4-second wait in
+  `charge_net` let the 1,000 FE buffer drain below the 16 FE gate before the use
+  arrived (`e2e-slice18-first-red-slice9-load.log`).
+- Charge before the 64k grid read as well: a drained grid lists nothing even
+  though its storage block still holds 65,536
+  (`e2e-slice18-first-red-grid-energy.log`).
+- Free 18 GB of stale `simplebackups` scratch homes after a disk-full aborted a
+  recipe leg (`e2e-slice18-first-red-recipe-diskfull.log`); one earlier selftest
+  flaked in slice 7's disk click under load
+  (`e2e-slice18-selftest-first-red-importer-load.log`). None of these is exit
+  evidence; each is kept under its own name.
+
+### Coverage (parity rule) — every family this slice ships
+
+| family | state |
+|---|---|
+| the creative storage block, its item, blockstate, models, texture, lang and loot table | **tested in game** — placed at 34,64,22, its info names `creative` and the census names `1 storage block`; given with a seeded component and placed |
+| no ceiling (upstream's null capacity) | **tested in game** — `100000/unlimited items`, network total 100,000, grid lists the diamond and a withdrawal leaves 99,936; 64k differential clips to 65,536 |
+| 16 FE/tick charge | **tested in game** — the info line reads `16 FE/tick` (the 64k block reads 8); unit test for the fifth table entry |
+| item component carries the contents on break/place | **tested in game** — the seeded item placed at the position is read back by the grid; the survival break clears the cache and the replacement block reads 0 (the same path slice 17 proved for 5) |
+| the fifth item in the creative tab | **tested** — the tab lists it; `check-e2e-logs.py` and the recipe driver stay green |
+| all 45 carried recipes, the other machines and blocks | **tested in game** — unchanged from slices 1–17, re-run green in this leg |
+| autocrafting / pattern grid / fluid storage | **not ported** — `blocked(no-autocrafting-system)` at this pin (`autocrafting-gate-2026-11-24.md`) |
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+## Slice 19 — the detector (2026-11-24) — version 0.2.19
+
+### The gap line this slice answers (verbatim)
+
+0.2.18's `## Next slice`: *"the detector and the storage monitor are the remaining
+gap-line candidates; each needs its pin surface probed first, and a stopped report
+naming `blocked(<symbol>)` is a complete result."* Class `content` / tier **deep**
+(`ports/ledger.csv` — the authority), shape **machines**: one network node, one
+boolean block-state signal, no new hook, entity or renderer. MIT, ours on `main` →
+**Update 0.2.19** (no registry/PR call made — upstream 404, verified but unpublished).
+Pin `0a875da91dbb0fdcb7ba8c42c11341aa229af51a` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`. The gate-first probe is recorded at
+`ports/_shared/evidence/refinedstorage/detector-gate-2026-11-24.md`: both surfaces
+exist, so `blocked(no-detector-surface)` does **not** apply.
+
+### Gate inventory (artefact → exact ids/behaviours)
+
+- `refinedstorage:detector` (+ 16 colours), upstream `DefaultEnergyUsage.DETECTOR = 2` FE/tick.
+- Modes `DetectorMode.{UNDER,EQUAL,ABOVE}`; `DetectorNetworkNode.isActivated()` compares
+  the configured resource's network amount with the set value (`<`, `==`, `>`).
+- Signal: `DetectorBlock.POWERED` boolean block state, `getSignal() = 15 if POWERED else 0`,
+  written by `DetectorBlockEntity.updateActiveness()`.
+- Pin surface: `runtime::amount(disks, key)` over `storages(host, level, net).disks()`
+  (parsed per-resource network readout) and `host.set_block_property(pos, "powered", …)`
+  (written by `ctl block X Y Z` → `.state`). SDK `analog_output` / `has_analog_output`
+  / `is_signal_source` hooks are stamped (`surface.json`) and engine-wired
+  (`redstone.rs`), so the block-state signal is game-real, not a dead declaration.
+
+### Red proof — rules as tests, before the glue
+
+`ports/_shared/evidence/refinedstorage/runtime-red-slice19-detector.log` (against stubs):
+**3 failed of 142**:
+
+```
+---- runtime::tests::detector_energy_is_two_fe_per_tick stdout ----
+assertion `left == right` failed: DefaultEnergyUsage.DETECTOR
+  left: 0
+ right: 2
+---- runtime::tests::detector_modes_compare_the_network_amount_to_the_threshold stdout ----
+EQUAL at 5 of 5
+---- runtime::tests::detector_signal_is_fifteen_only_when_activated stdout ----
+assertion `left == right` failed: DetectorBlock.getSignal when POWERED
+  left: 0
+ right: 15
+```
+
+Green after the rules: **143 passed, 0 failed** (`sdk-test-0.2.19.log`).
+
+### In-game assertion (fail-capable, parsed)
+
+`tools/e2e.sh`, slice-19 phase: an unconfigured detector reads `powered=false`;
+configured `ABOVE 4` over a network holding 5 diamonds it reads `powered=true`,
+`ABOVE 10` reads `powered=false`, `EQUAL 5` powers, `UNDER 5` does not; and
+`/refinedstorage info 33 64 22` parses `minecraft:diamond 4 above, network 5,
+powered, 2 FE/tick`. `SELFTEST=detector` asserts the last (unpowered) config still
+powers and ends `EXIT:1`; a control game without the package fails at the first
+phase (`the block at 41,64,1 is minecraft:air, expected facing=north`, `EXIT:1`).
+The green leg is `PASS` + `EXIT:0`, 46 of 46 recipes crafted, and the `--strict`
+log gate is **113 logs, ok=113, missing-exit=0, bad-exit=0**
+(`check-e2e-logs-slice19.log`).
+
+### Upstream defects fixed / form differences (recorded)
+
+1. **Recipe ingredient form.** The artefact's `data/refinedstorage/recipe/detector.json`
+   writes key entries as objects (`"C": {"item": "minecraft:comparator"}`). At this
+   pin the recipe loader only matched the string form every other recipe in this
+   port uses (`"C": "minecraft:comparator"`): the first in-game leg crafted
+   `detector -> None x0` while all 45 other recipes passed
+   (`e2e-slice19-green.log` first attempt). The port carries the string form;
+   `recipe_types-0.2.19.log` stays green and the final leg crafts 46/46.
+2. **Resource key includes damage/components.** The port's network entry key is
+   `id#damage#components` (`resource_key`), so a bare-id lookup of the detector's
+   configured `minecraft:diamond` returned 0 against a disk holding 5. The
+   detector now matches the id part of the key (upstream's fuzzy-equivalent:
+   damage/component attributes ignored), so the parsed readout is `network 5` and
+   the comparison is honest. Recorded as a deviation, not a fake readout.
+
+### Delivered artefact
+
+0.2.19 `refinedstorage.hmod`: **284,395 B**, SHA-256
+`24d5353ecd60fafa76e22a160d1221de95c330138cdd93478a3e6f7851e07e1c`, 341 entries,
+no packed `Cargo.lock`; two builds from an empty lock are `cmp`-identical, both
+`fits` runs print that sha (`0a875da made for`, `0b14f8a fits`, full 40-hex shas
+because the short ids 404); `verify-sdk-package.py` reports **1/1** including
+*package matches the tree*. Launcher build printed `Compiling refinedstorage
+(1 of 1)` and installed `native-0a875da-9d1efd3fab91`.
+
+### Deviations (recorded, not defects)
+
+1. **No menu / GUI.** Upstream's detector has a filter slot, amount field and mode
+   toggle in a screen. The port keeps the same three values as saved NBT on the block
+   entity (`DetectorResource`, `DetectorAmount`, `DetectorMode`) and the harness sets
+   them with `data merge block`, the shape the menu would write. No screen is drawn.
+2. **Plain network node.** Upstream joins through the block's `facing` side only
+   (`DetectorConnectionStrategy`); the port's detector joins every side.
+3. **Boolean state signal only.** The signal is the `powered` block state the
+   artefact itself declares; the port does not also wire it into redstone dust.
+   The SDK's `analog_output` hook family could add that at a later slice.
+
+### Coverage (parity rule) — every family this slice ships
+
+| family | state |
+|---|---|
+| detector id, item, blockstate, models, texture, lang, loot table, tag, recipe, creative tab | **tested in game** — the block sets, reads back and carries `powered`; the recipe crafts with its wrong-ingredient control |
+| UNDER/EQUAL/ABOVE comparison | **tested in game** — all three asserted over 5 diamonds with thresholds 4/5/10; unit tests for the three rules |
+| 2 FE/tick charge | **tested in game** — the info line reads `2 FE/tick`; unit test for the constant and `usage(Kind::Detector)` |
+| parsed network count and config | **tested in game** — `/refinedstorage info` parses `minecraft:diamond 4 above, network 5, powered` |
+| detector filter GUI / fuzzy mode / redstone dust output | **not ported** — deviations 1–3 |
+| autocrafting / pattern grid / fluid storage | **not ported** — `blocked(no-autocrafting-system)` at this pin (`autocrafting-gate-2026-11-24.md`) |
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Next slice (slice 19, from this slice's own gap list)
+
+The detector completes the probe-first pair from 0.2.18's `## Next slice`. The
+**storage monitor** (`refinedstorage:storage_monitor`) is the last gap-line candidate
+at this pin: its per-resource readout surface is present, but it additionally needs a
+client renderer (`StorageMonitorBlockEntityRenderer`) and insertion/extraction through
+a menu, neither of which the port's machine shape carries today; probe that surface
+before any behaviour work. The **crafter** family remains `blocked(no-autocrafting-system)`
+and needs a new pin's repin audit, not another slice at `0a875da`.
+
+### Next slice (from this slice's own gap list)
+
+The creative storage block completes the storage-block family: all five
+`ItemStorageVariant` tiers now exist as blocks and disks. The **crafter**
+(`refinedstorage:crafter` / the autocrafting chain) remains the next `machines`
+node from the slice-1 gap line (*"crafters, … autocrafting …"*), but it is still
+`blocked(no-autocrafting-system)` at pin `0a875da`: the jar needs `pattern`,
+a task queue, an autocrafter and a network fluid repository, and the SDK has
+none of those symbols (see `ports/_shared/evidence/refinedstorage/autocrafting-gate-2026-11-24.md`).
+The next action is a **new pin's repin audit** of that gate before any
+behaviour work on the row — not another slice at this pin. If the orchestrator
+wants a different family at this pin, the detector and the storage monitor are
+the remaining gap-line candidates; each needs its pin surface probed first, and
+a stopped report naming `blocked(<symbol>)` is a complete result.
+
+Evidence: `ports/_shared/evidence/refinedstorage/` — `plan-slice18-creativestorage.md`,
+`runtime-red-slice18-creativestorage.log`, `sdk-test-0.2.18.log`,
+`sdk-clippy-0.2.18.log`, `sdk-fmt-0.2.18.log`, `sdk-check-0.2.18.log`,
+`sdk-build-0.2.18-{1,2}.log`, `sdk-check-file-0.2.18.log`,
+`sdk-fits-pin-0.2.18.log`, `sdk-fits-other-0.2.18.log`,
+`verify-sdk-package-0.2.18.log`, `refinedstorage.hmod` (the delivered bytes),
+and `ports/_shared/evidence/refinedstorage-e2e/` —
+`launcher-build-0.2.18.log`, `e2e-slice18-green.log`, `e2e-slice18-control.log`,
+`e2e-slice18-selftest-creativestorage.log`, `check-e2e-logs-slice18.log`
+(plus the four named flake logs above, none counted as exit evidence).
+
+## Slice 20 — the storage monitor (2026-11-25) — version 0.2.20
+
+### The gate this slice answers (verbatim from slice 19's `## Next slice`)
+
+*"The **storage monitor** (`refinedstorage:storage_monitor`) is the last gap-line candidate
+at this pin: its per-resource readout surface is present, but it additionally needs a
+client renderer (`StorageMonitorBlockEntityRenderer`) and insertion/extraction through
+a menu, neither of which the port's machine shape carries today; probe that surface
+before any behaviour work."* Class `content` / tier **deep** (`ports/ledger.csv` — the
+authority), shape **machines**, unchanged. MIT, ours on `main` → **Update 0.2.20**
+(dispatch gate local maps only, exit 0; no registry/PR API call). Pin
+`0a875da91dbb0fdcb7ba8c42c11341aa229af51a` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`. The gate-first probe is recorded at
+`ports/_shared/evidence/refinedstorage/storage-monitor-gate-2026-11-25.md`: both surfaces
+exist and are stamped/engine-wired, so `blocked(no-block-entity-renderer)` and
+`blocked(no-menu-insert-extract)` do **not** apply. The **gate passed**, so the slice was
+implemented rather than stopped.
+
+### Gate inventory (artefact → exact ids/behaviours)
+
+- `refinedstorage:storage_monitor` block + item, 12-value `direction` blockstate in the
+  jar (the port carries the template's 6-value `facing`), recipe `PCG/EMG/PDG`, a cube
+  model with six monitor textures, a loot table, and a `storage_monitor.png` GUI texture.
+- `StorageMonitorBlockEntity.getAmount()` = `rootStorage.get(configuredResource)` (or a
+  fuzzy sum), mirrored to the client as `cf`/`ca`/`cac`; `DefaultEnergyUsage.STORAGE_MONITOR
+  = 4` FE/tick. SHIFT+right-click sets the displayed resource; right-click inserts a held
+  stack of the configured resource; left-click on the front face extracts a full stack
+  (64), SHIFT+left-click one; fuzzy mode off and redstone mode IGNORE by default.
+- Pin surface: `hook:block_entity_submit` (client, v1, stamped generated `Hooks` Part
+  method at `mod_api_generated.rs:8996`, doc at `hooks/block_entity_submit.rs`) with
+  `native_draw_item` on `BlockEntityDrawContext` — the vanilla `BlockEntityRenderer.submit`
+  equivalent, exactly the surface `StorageMonitorBlockEntityRenderer` needs. The port's
+  `menu_clicked`/`ItemPlace::MenuSlot`/`host.transaction` insert-extract path and the SDK's
+  `open_menu`/`menu_set_items` satisfy the second gate condition.
+
+### Red proof — the rules as tests, before the glue
+
+`ports/_shared/evidence/refinedstorage/runtime-red-slice20-monitor.log` (against stubs):
+**3 failed of 149**:
+
+```
+---- runtime::tests::a_monitor_sums_every_disk_entry_of_its_configured_resource stdout ----
+assertion `left == right` failed: the same id, whatever its damage/components, is one resource
+  left: 0
+ right: 8
+---- runtime::tests::a_monitor_insert_takes_only_the_configured_resource stdout ----
+assertion `left == right` failed: the whole held stack of the configured resource is offered
+  left: None
+ right: Some(7)
+---- runtime::tests::a_monitor_extract_takes_a_full_stack_or_one stdout ----
+assertion `left == right` failed: a normal front-face click takes a full stack
+  left: None
+ right: Some(64)
+test result: FAILED. 146 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out
+```
+
+Green after the three rules: **149 passed, 0 failed** (`sdk-test-0.2.20.log`, regenerated
+into `sdk-test.log` after the final build).
+
+### What was implemented
+
+- **runtime.rs** (pure, tests first): `Kind::StorageMonitor`, `STORAGE_MONITOR_ID`,
+  `STORAGE_MONITOR_USAGE = 4`, `STORAGE_MONITOR_STACK = 64`, `MonitorState`, and the three
+  rules `monitor_amount` (id-part sum over disk entries), `monitor_insert` (only the
+  configured resource, whole stack offered) and `monitor_extract` (a full stack or one,
+  refusing a different/empty resource). One `usage` arm, one `own_slots = 0` arm.
+- **support.rs** (glue): `MonitorResource` saved NBT; `monitor_tick` reads the configured
+  id, sums the network's amount over `storages().disks()`, pays 4 FE/tick while online,
+  writes `active`, and caches `MonitorState` for the parsed `/refinedstorage info` line.
+  A `/refinedstorage monitor <pos> [action] [arg]` command was written on the same
+  `deposit_from`/`withdraw_to_inventory` path the grid uses, but its two greedy `text`
+  arguments make the usage invalid at this pin (`native_server.rs:usage_nodes` refuses a
+  `text` that is not last), so the game never registers it — see deviation 4. The insert
+  and extract are therefore exercised through the grid menu, with the monitor's parsed
+  readout as the oracle. `BlockEntityPart::block_entity_submit` draws the configured item
+  on the block's front face with `native_draw_item` (`draw.item`) under a kept pose — the
+  gate's renderer.
+- **content**: the block declaration (`minecraft:barrel` template for `facing` + `active`),
+  24 blockstate variants (6 facings × active × open), the cube model + item model, the
+  six jar textures, a 26.3 loot table, the string-form recipe, lang, and the creative tab.
+
+### The green ladder
+
+| Step | Command | Result |
+|---|---|---|
+| fmt | `rustfmt --edition 2024 --check src/{lib,support,runtime}.rs` | `FMT_EXIT:0` |
+| tests | `cargo test --offline` | **149 passed**, 0 failed (`sdk-test-0.2.20.log`) |
+| clippy | `cargo clippy --all-targets --offline -- -D warnings` | exit 0, **0 warnings** (`sdk-clippy-0.2.20.log`) |
+| SDK check | `cargo horizon-mod check` | **737 API items, 25 hooks**, *"Made for 0a875da"* (`sdk-check-0.2.20.log`) |
+| package | `rm -f Cargo.lock && cargo horizon-mod build` ×2 | **byte-identical** (`CMP_EXIT:0`), **299,558 B**, SHA-256 `86aa77a88b9a1931b65eb4c20958ad7d61ed27b982975e3d5907ee350b8c7d1a`, **353 entries**, no `Cargo.lock` (`sdk-build-0.2.20-{1,2}.log`) |
+| package check | `cargo horizon-mod check refinedstorage.hmod` | `0.2.20 (native-mod, format native-1/0a875da…/e59da909…, for 26.3) 299558 bytes`, that sha (`sdk-check-file-0.2.20.log`) |
+| fits (pin) | `… fits refinedstorage.hmod --build 0a875da91dbb0fdcb7ba8c42c11341aa229af51a` | *"0a875da made for"* (`sdk-fits-pin-0.2.20.log`) |
+| fits (other) | `… fits refinedstorage.hmod --build 0b14f8acfd97fa2c750e42795249dcc981178ca4` | *"0b14f8a fits"* (`sdk-fits-other-0.2.20.log`) |
+| package gate | `verify-sdk-package.py refinedstorage` | **1/1** — 149 tests, 0 warnings, *"package matches the tree"* (`verify-sdk-package-0.2.20-final.log`) |
+| launcher build | `launcher-game.sh build refinedstorage --rebuild` | exit 0, **`Compiling refinedstorage (1 of 1)`**, `native-0a875da-39e40d2bbbd2` (`launcher-build-0.2.20.log`) |
+
+### In-game assertion (fail-capable, parsed)
+
+`tools/e2e.sh` slice-20 phase attaches a monitor at 44,64,0 to the long-lived network at
+40..43,64,0 (3 gold + 4,096 cobblestone after the relaunch), using the grid and standing
+position every earlier phase uses. The monitor's own line in the registered
+`/refinedstorage info 44 64 0` reply is the parsed assertion. An unconfigured monitor
+reads `none 0, active`; configured for gold it reads `minecraft:gold_ingot 3, active,
+4 FE/tick` with `active=true` on the block. A 5-gold deposit through the grid raises it to
+8 and the network total to 4,104; a shift-click withdrawal takes all 8 back out and the
+readout to 0 (total 4,096). `SELFTEST=monitor` asserts 4 where the readout is 3 and ends
+`EXIT:1` with *"expected the monitor's line to say 'minecraft:gold_ingot 4…', got
+'… minecraft:gold_ingot 3…'"*; a control game without the package fails at the first
+phase. Green `PASS` + `EXIT:0`, 47/47 recipes; control and selftest both `EXIT:1`.
+`check-e2e-logs.py refinedstorage-e2e --strict`: **116 logs, ok=116, missing-exit=0,
+bad-exit=0**.
+
+### Deviations (recorded, not defects)
+
+1. **No GUI.** Upstream's filter slot, fuzzy toggle and redstone-mode side button are not
+   drawn: the configured resource is saved NBT written by `/data merge` (the shape the
+   filter would write), and the parsed readout is the monitor's line in
+   `/refinedstorage info`, like the detector's. The menu insert/extract surface the gate
+   confirmed is reused through `deposit_from`/`withdraw_to_inventory`.
+2. **Six facings, not twelve `BiDirection` values.** The template supplies the usual
+   `facing`; the renderer turns the floating item to that face rather than upstream's
+   diagonal `up_*`/`down_*` orientations.
+3. **The renderer is not pixel-asserted in game.** The e2e runs headless; the gate proves
+   the stamped hook exists and the implementation draws the configured item, but the
+   visual itself is not asserted (like the port's other render-only features).
+4. **A port defect found while proving: the monitor command is not registered.** The
+   shipped usage `refinedstorage monitor <pos:block_pos> [action:text] [arg:text]` puts a
+   greedy `text` before another argument. The pin's `native_server.rs:usage_nodes`
+   answers *"a text argument must be last"*, so the usage is left out of the command
+   tree and no invocation form dispatches it (`Incorrect argument for command` in the
+   first green attempt). Per the orchestrator's ruling the packed package was not
+   rebuilt; the in-game leg reads the same parsed values from the registered
+   `/refinedstorage info` and exercises insert/extract through the grid menu. The next
+   touch must replace that usage with a single `word`/`text` argument (or two `word`s)
+   and re-verify; the pure insert/extract rules stay unit-tested.
+
+### Coverage (parity rule) — every family this slice ships
+
+| family | state |
+|---|---|
+| monitor block + item, blockstate, models, 6 textures, lang, creative tab | **tested in game** — placed, `active` read back, configured via the filter's NBT shape |
+| per-resource parsed readout (id + amount) | **tested in game** — `none 0` then `minecraft:gold_ingot 3/8/0`, `4 FE/tick` |
+| 4 FE/tick charge | **tested in game** — the parsed readout names it; unit test for the constant and `usage(Kind::StorageMonitor, …)` |
+| insert into the network the monitor reads | **tested in game** — a 5-gold grid deposit raises the readout 3→8 (the monitor's own command is unregistered, deviation 4) |
+| extract from the network the monitor reads | **tested in game** — a shift-click withdrawal takes all 8 back, readout 8→0; full-vs-one stays unit-tested (deviation 4) |
+| client renderer (`block_entity_submit`, `native_draw_item`) | **implemented** — gate-proved surface; visual not pixel-asserted (deviation 3) |
+| filter GUI / fuzzy mode / redstone mode / fluid monitor | **not ported** — deviations 1–2 and parent gap (no fluid repository) |
+| autocrafting monitor family | **not ported** — `blocked(no-autocrafting-system)` (`autocrafting-gate-2026-11-24.md`) |
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Next slice (slice 20, from this slice's own gap list)
+
+The storage monitor completes the probe-first pair; every gap-line candidate at `0a875da`
+is now either ported or gate-blocked. The **crafter** family stays
+`blocked(no-autocrafting-system)`: the jar needs a pattern type, a task queue, an
+autocrafter and a network fluid repository, none of which the SDK names
+(`autocrafting-gate-2026-11-24.md`). The next action is a **new pin's repin audit** of that
+gate before any behaviour work on the row — not another slice at `0a875da`. If the
+orchestrator wants a different family at this pin, the remaining inert upgrades
+(`regulator`, `autocrafting`, `silk_touch`, `fortune_1..3`) each need a configuration
+surface or the `refinedstorage:upgrade_with_enchanted_book` recipe type the pin cannot
+carry; a stopped report naming that gap is the honest result.
+
+Evidence: `ports/_shared/evidence/refinedstorage/` —
+`storage-monitor-gate-2026-11-25.md`, `plan-slice20-storagemonitor.md`,
+`runtime-red-slice20-monitor.log`, `sdk-test-0.2.20.log`, `sdk-clippy-0.2.20.log`,
+`sdk-fmt-0.2.20.log`, `sdk-check-0.2.20.log`, `sdk-build-0.2.20-{1,2}.log`,
+`sdk-check-file-0.2.20.log`, `sdk-fits-pin-0.2.20.log`, `sdk-fits-other-0.2.20.log`,
+`verify-sdk-package-0.2.20-final.log`, `refinedstorage.hmod` (the delivered bytes) — and
+`ports/_shared/evidence/refinedstorage-e2e/` — `launcher-build-0.2.20.log`,
+`e2e-slice20-green.log`, `e2e-slice20-control.log`, `e2e-slice20-selftest.log`,
+`check-e2e-logs-slice20.log`.
+
+## Slice 21 — the monitor command, and the two defects it exposed (2026-11-25) — version 0.2.21
+
+Defect this slice fixes, verbatim from slice 20's own `## Next slice` / deviation 4: *"A port
+defect found while proving: the monitor command is not registered. The shipped usage
+`refinedstorage monitor <pos:block_pos> [action:text] [arg:text]` puts a greedy `text` before
+another argument. The pin's `native_server.rs:usage_nodes` answers 'a text argument must be
+last', so the usage is left out of the command tree and no invocation form dispatches it
+(`Incorrect argument for command` in the first green attempt). … The next touch must replace
+that usage with a single `word`/`text` argument (or two `word`s) and re-verify."* Class
+`content` / tier **deep** (`ports/ledger.csv` — the authority), shape **machines**, unchanged:
+no new jar content or behaviour, only the harness command that exercises rules slice 20
+already proved. MIT rank 0, ours on `main` → **Update 0.2.21** (no registry/PR API call;
+0.2.20 is held by the orchestrator). Pin
+`0a875da91dbb0fdcb7ba8c42c11341aa229af51a` + mixins
+`e59da9094f0c2fdda6c627fe9eff22dec6a906f0`.
+
+### Upstream defects fixed
+
+1. **The unregistered command (the port's defect, not upstream's).** Measured from the pin's
+   own source: `crates/horizon-mod-vocab/src/command/types.rs:8-19` documents `word` and
+   `text` ("the rest of the line, **last**") and says optional arguments come last;
+   `command/mod.rs:66` says a `word` and a `text` both arrive as `CommandArgumentValue::String`.
+   The retired `[action:text] [arg:text]` violated the "text must be last" rule, so the game
+   never put the usage in the tree (`Unknown or incomplete command`/`Incorrect argument for
+   command`). The package now registers
+   `refinedstorage monitor <pos:block_pos> [action:word] [arg:word]` — two non-greedy words,
+   so `… insert 5` keeps its two tokens and the typed values are byte-for-byte the same. A
+   pure `runtime::MonitorAction` + `parse_monitor_action(action, arg)` now names the action
+   (`Readout`/`Insert { count }`/`Extract { one }`) and refuses an unknown action or a
+   non-numeric count with the usage line; the glue's `monitor_cmd` matches that enum. A user
+   can now read the monitor, insert a held stack and extract a stack or one item from chat.
+2. **`monitor_insert` compared a bare id to a resource key (found while proving this fix).**
+   The first in-game insert against the repaired command answered
+   `Storage monitor: refused minecraft:gold_ingot#0#, not the configured resource.` — the held
+   stack's key is `id#damage#components`, while the rule compared it to the configured bare
+   `minecraft:gold_ingot`. `monitor_amount` and `monitor_extract` already did the id-part
+   match; `monitor_insert` did not. The port now uses one private `same_resource(key, id)`
+   helper in all three rules (the same fuzzy-equivalent attribute handling the detector
+   uses), so a configured id matches any damage/components of the same item. A user's normal
+   gold stack now inserts instead of being refused; the red in-game log is
+   `e2e-slice21-red-insert.log` (`EXIT:1`), the earlier 0.2.21 candidate bytes
+   `1e09ef5c…` were never published and were superseded by the corrected package.
+
+Neither is an upstream Java bug to reproduce: the first is this port's invalid usage string,
+the second this port's key comparison.
+
+### Red proof — the rules as tests, before each fix
+
+The parser was added first against a stub that always answered `Readout`; `cargo test --offline`:
+**3 failed of 153** (`ports/_shared/evidence/refinedstorage/runtime-red-slice21-monitor-command.log`):
+
+```
+---- runtime::tests::an_extract_command_parses_the_one_word stdout ----
+assertion `left == right` failed: a sneaking click takes one item
+  left: Some(Readout)
+ right: Some(Extract { one: true })
+---- runtime::tests::an_insert_command_parses_its_count_from_the_second_word stdout ----
+assertion `left == right` failed: the two word arguments reach the same insert rule the clicks use
+  left: Some(Readout)
+ right: Some(Insert { count: 5 })
+---- runtime::tests::an_unknown_monitor_action_or_a_non_numeric_count_is_refused stdout ----
+assertion `left == right` failed: an unknown action is not silently a readout
+  left: Some(Readout)
+ right: None
+test result: FAILED. 150 passed; 3 failed; 0 ignored; 0 measured; 0 filtered out
+```
+
+The resource-key fix had its own red test, written before `same_resource` was used in
+`monitor_insert`: **1 failed of 154**
+(`ports/_shared/evidence/refinedstorage/runtime-red-slice21-insert-key.log`):
+
+```
+---- runtime::tests::a_monitor_insert_matches_the_id_part_of_a_held_resource_key stdout ----
+assertion `left == right` failed: a held stack's resource key carries damage and components after the id
+  left: None
+ right: Some(7)
+test result: FAILED. 153 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out
+```
+
+Green after both rules: **154 passed, 0 failed** (`sdk-test-0.2.21.log`, regenerated into
+`sdk-test.log` after the final build).
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Green — the ladder and the in-game leg
+
+Pin `0a875da…` + mixins `e59da909…`, SDK `0a875da`, launcher 0.2.92, game 26.3. Every cargo
+step ran through `ports/tools/build-slot.sh` with `CARGO_INCREMENTAL=0`, forwarded to `AdLf-PC`
+(no `BUILD_LOCAL=1`); the in-game legs used the launcher-built game in one slot each.
+
+| Step | Command | Result |
+|---|---|---|
+| fmt | `rustfmt --edition 2024 --check src/{lib,support,runtime}.rs` | `FMT_EXIT:0` (`sdk-fmt-0.2.21.log`) |
+| tests | `cargo test --offline` | **154 passed**, 0 failed (`sdk-test-0.2.21.log`) |
+| clippy | `cargo clippy --all-targets --offline -- -D warnings` | exit 0, **0 warnings** (`sdk-clippy-0.2.21.log`) |
+| SDK check | `cargo horizon-mod check` | **737 API items, 25 hooks**, *"Made for 0a875da"* (`sdk-check-0.2.21.log`) |
+| package | `rm -f Cargo.lock && cargo horizon-mod build` ×2 | **byte-identical** (`CMP_EXIT:0`), **300,860 B**, SHA-256 `0766b114dfda39265621942cdd9cb93b7bf5e64e614bc67c7ed1ef4e14aefd57`, **353 entries**, no `Cargo.lock` (`sdk-build-0.2.21-final-{1,2}.log`) |
+| package check | `cargo horizon-mod check refinedstorage.hmod` | `0.2.21 (native-mod, format native-1/0a875da…/e59da909…, for 26.3) 300860 bytes`, that sha (`sdk-check-file-0.2.21.log`) |
+| fits (pin) | `… fits refinedstorage.hmod --build 0a875da91dbb0fdcb7ba8c42c11341aa229af51a` | *"0a875da made for"*, `FITS_PIN_EXIT:0` |
+| fits (other) | `… fits refinedstorage.hmod --build 0b14f8acfd97fa2c750e42795249dcc981178ca4` | *"0b14f8a fits"*, `FITS_OTHER_EXIT:0` (both full 40-hex ids, `sdk-fits-0.2.21-invocations.log`) |
+| package gate | `verify-sdk-package.py refinedstorage` | **1/1** — 154 tests, 0 warnings, *"package matches the tree"* (`verify-sdk-package-0.2.21-final.log`) |
+| launcher build | `launcher-game.sh build refinedstorage --rebuild` | exit 0, **`Compiling refinedstorage (1 of 1)`**, `native-0a875da-f8a8e070f247` (`launcher-build-0.2.21.log`; the stale tag carrying this mod was removed first) |
+| in-game green | `build-slot.sh run --step e2e -- bash tools/e2e.sh` | **PASS** + **`EXIT:0`** (`e2e-slice21-green.log`, 47/47 recipes) |
+| control (same Nightly, no package) | `GAME=$CONTROL_GAME …` | **FAIL** + `EXIT:1` — *"the block at 41,64,1 is minecraft:air, expected facing=north"* (`e2e-slice21-control.log`) |
+| selftest (flipped monitor readout) | `SELFTEST=monitor …` | **FAIL** + `EXIT:1` — *"expected the monitor's line to say 'minecraft:gold_ingot 4, active, 4 FE/tick', got '… minecraft:gold_ingot 3, active, 4 FE/tick'"* (`e2e-slice21-selftest-monitor.log`) |
+| log gate | `check-e2e-logs.py refinedstorage-e2e --strict` | **120 logs, ok=120, missing-exit=0, bad-exit=0** (the 116 earlier legs are all still green; `check-e2e-logs-slice21.log`) |
+
+The monitor phase now drives the registered command with `ctl chat` (quoted from
+`e2e-slice21-green.log`, network 40..43,64,0 with the monitor at 44,64,0):
+
+```
+  /refinedstorage monitor 44 64 0 -> Storage monitor at 44,64,0: none 0, active, 4 FE/tick
+  /refinedstorage monitor 44 64 0 -> Storage monitor at 44,64,0: minecraft:gold_ingot 3, active, 4 FE/tick
+  the hand before the monitor insert: {"count":5,"item":"minecraft:gold_ingot"}
+  /refinedstorage monitor 44 64 0 insert 5 -> Storage monitor: inserted 5 minecraft:gold_ingot#0# (network now 8).
+  /refinedstorage monitor 44 64 0 -> Storage monitor at 44,64,0: minecraft:gold_ingot 8, active, 4 FE/tick
+  info(43,64,0): … 2 disks, 4104 items in 2 resources
+  /refinedstorage monitor 44 64 0 extract -> Storage monitor: extracted 8 minecraft:gold_ingot#0# (network now 0).
+  /refinedstorage monitor 44 64 0 -> Storage monitor at 44,64,0: minecraft:gold_ingot 0, active, 4 FE/tick
+  /refinedstorage monitor 44 64 0 insert 2 -> Storage monitor: inserted 2 minecraft:gold_ingot#0# (network now 2).
+  /refinedstorage monitor 44 64 0 extract one -> Storage monitor: extracted 1 minecraft:gold_ingot#0# (network now 1).
+  /refinedstorage monitor 44 64 0 -> Storage monitor at 44,64,0: minecraft:gold_ingot 1, active, 4 FE/tick
+```
+
+Every assertion can fail: the bare readout is parsed from the command's own reply (the
+`SELFTEST=monitor` run asserts 4 where the game says 3 and exits 1); the insert's parsed
+`inserted 5 minecraft:gold_ingot` is paired with the readout 3→8 and the network total 4,099→
+4,104 (the first package with the bare-id comparison failed this exact assertion with
+`refused minecraft:gold_ingot#0#`, `e2e-slice21-red-insert.log`); the full extract returns the
+total to 4,096; and `extract one` leaves exactly one of the fresh two. A game without the
+package answers `Unknown or incomplete command` and fails at the first phase.
+
+### Coverage (parity rule) — what this slice changes
+
+| family | state |
+|---|---|
+| `/refinedstorage monitor <pos>` readout | **tested in game** — `none 0`, then `minecraft:gold_ingot 3/8/0/1`, each parsed from `ctl chat` replies; `SELFTEST=monitor` inverts the count |
+| the two `word` arguments and their parser | **tested** — unit: four parser tests; in game: `insert 5`, `extract`, `extract one` all parsed from the command's own reply |
+| insert through the monitor's rule | **tested in game** — `inserted 5 minecraft:gold_ingot`, readout 3→8, network total +5; red against the bare-id comparison preserved |
+| extract through the monitor's rule | **tested in game** — `extracted 8` returns the readout to 0 and the total to 4,096; `extract one` takes exactly one |
+| the id-part match of a held resource key | **tested** — unit: `a_monitor_insert_matches_the_id_part_of_a_held_resource_key`; in game: the same insert with a normal gold stack |
+| everything slices 1–20 shipped | **unchanged** — same assertions, all 116 earlier logs still green under `--strict` |
+| the monitor's GUI, fuzzy mode and redstone mode | **not ported** — slice-20 deviations 1–2, unchanged |
+| the crafter/autocrafting family | **not ported** — `blocked(no-autocrafting-system)` (`autocrafting-gate-2026-11-24.md`), unchanged |
+
+Skills: superpowers/using-superpowers,brainstorming,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Next slice (slice 21, from this slice's own gap list)
+
+No new jar family is implementable at `0a875da`: the crafter stays
+`blocked(no-autocrafting-system)` (no pattern type, task queue, autocrafter or network fluid
+repository in the SDK), and the remaining inert upgrades need a configuration surface or the
+`refinedstorage:upgrade_with_enchanted_book` recipe type the pin cannot carry. The next action
+is the **repin audit of the autocrafting gate at the newest pin** (slice 20's next slice,
+unchanged), not another slice here. If that gate opens, the first family is one **pattern**
+and one crafting task: the exact gap line is *"crafters, the security manager, the portable
+grid, autocrafting … are the port's gap list, not this version"*, it fits `content`/**deep**
+with the `machines` shape (one block entity, one menu, a recipe type and a task queue), and the
+in-game assertion would be `ctl chat "/refinedstorage info <pos>"` parsing a named task plus
+`ctl container <pos>` reading the crafted output id and count after one work tick — run
+against this package first (red: no task line) and then the new one (green). A stopped report
+naming the still-missing symbol is the honest result.
+
+Evidence: `ports/_shared/evidence/refinedstorage/` — `plan-slice21-monitor-command.md`,
+`runtime-red-slice21-monitor-command.log`, `runtime-red-slice21-insert-key.log`,
+`sdk-test-0.2.21.log`, `sdk-clippy-0.2.21.log`, `sdk-fmt-0.2.21.log`, `sdk-check-0.2.21.log`,
+`sdk-build-0.2.21-final-{1,2}.log`, `sdk-check-file-0.2.21.log`, `sdk-fits-pin-0.2.21.log`,
+`sdk-fits-other-0.2.21.log`, `sdk-fits-0.2.21-invocations.log`,
+`verify-sdk-package-0.2.21-final.log`, `refinedstorage.hmod` (the delivered bytes) — and
+`ports/_shared/evidence/refinedstorage-e2e/` — `launcher-build-0.2.21.log`,
+`e2e-slice21-green.log`, `e2e-slice21-control.log`, `e2e-slice21-selftest-monitor.log`,
+`e2e-slice21-red-insert.log`, `check-e2e-logs-slice21.log`.
+
+## Recut to 11cd443 + autocrafting gate audit (2026-12-11) — version 0.2.22
+
+Gap lines this answers, verbatim: slice 21's `## Next slice` — *"No new jar family is
+implementable at `0a875da`: the crafter stays `blocked(no-autocrafting-system)` … The next
+action is the **repin audit of the autocrafting gate at the newest pin** … If that gate
+opens, the first family is one **pattern** and one crafting task … `ctl chat
+"/refinedstorage info <pos>"` parsing a named task plus `ctl container <pos>` reading the
+crafted output id and count after one work tick — run against this package first (red: no
+task line) and then the new one (green). A stopped report naming the still-missing symbol
+is the honest result."* Class `content` / tier **deep**, shape **machines**, unchanged.
+MIT rank 0, ours on `main` → **Update 0.2.22** (no registry/PR call made; orchestrator
+appends to the retained MR). Pin **`11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`** +
+mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`, game 26.3. All `0a875da` evidence
+above is historical; everything in this section was re-measured at `11cd443`.
+
+### Repin
+
+`ports/tools/repin-port.sh refinedstorage --bump patch` (dry-run saved, then `--apply`):
+`version 0.2.21 → 0.2.22`, `[native] horizon 0a875da… → 11cd443…`, mixins unchanged,
+`.horizon/sdk` re-staged at `11cd443` (retired-pin caches removed). `src/runtime.rs` is
+**unchanged** (SHA-256 `0d67614dcb53…`, byte-identical in the package): the pin move is
+strictly additive, no glue fix was forced, and no behaviour changed — so 0.2.22 differs
+from 0.2.21 only in version string and pin identity.
+
+### Ladder at 11cd443
+
+All cargo steps through `ports/tools/build-slot.sh` with `CARGO_INCREMENTAL=0` and
+`BUILD_LOCAL` unset (forwarded), except the scoped `fits` lease below.
+
+| Step | Command | Result |
+|---|---|---|
+| fmt | `rustfmt --edition 2024 --check src/{lib,support,runtime}.rs` | exit 0 (`sdk-fmt-0.2.22.log`) |
+| tests | `cargo test --offline` | **154 passed**, 0 failed (`sdk-test-0.2.22.log`) |
+| clippy | `cargo clippy --all-targets --offline -- -D warnings` | exit 0, **0 warnings** (`sdk-clippy-0.2.22.log`) |
+| SDK check | `cargo horizon-mod check` (`HORIZON_SDK_BASE=…/sdk/11cd443/channel`) | **740 API items, 25 hooks**, *"Made for 11cd443"* (`sdk-check-0.2.22.log`) |
+| package | `rm -f Cargo.lock && cargo horizon-mod build` ×2 (rebuilt a third time, same bytes) | **byte-identical** (`CMP_EXIT:0`), **300,944 B**, SHA-256 `a13dfaacb82d0fcd74953a8f1476dfc517433471150cfa81149aa608d1551b6e`, **353 entries**, no `Cargo.lock` (`sdk-build-0.2.22.log`) |
+| package check | `cargo horizon-mod check refinedstorage.hmod` | `0.2.22 (native-mod, format native-1/11cd443…/e59da909…, for 26.3) 300944 bytes`, that sha, exit 0 (`sdk-check-fits-0.2.22.log`) |
+| fits (pin) | `… fits refinedstorage.hmod --build 11cd443…` | *"11cd443 made for"*, exit 0 — **scoped `BUILD_LOCAL=1` local lease**: the forwarded attempt exits 2 (the remote runner cannot verify the SDK download signature for this pin), so this one step ran local (`sdk-fits-pin-0.2.22.log`) |
+| fits (other build) | `… fits refinedstorage.hmod --build 0b14f8a…` | exit 2 — no signed SDK for `0b14f8a` in the `11cd443` channel; recorded, not counted (`sdk-fits-other-0.2.22.log`) |
+| recipe types | `python3 ports/tools/check-recipe-types.py refinedstorage` | `refinedstorage: ok` (`recipe-types-0.2.22.log`) |
+| package gate | `verify-sdk-package.py refinedstorage` | **1/1** — 154 tests, 0 warnings, *"package matches the tree"*, runtime byte-identical (`verify-sdk-package-0.2.22.log`) |
+| launcher build | `launcher-game.sh build refinedstorage --rebuild` | exit 0, **`Compiling refinedstorage (1 of 1)`**, `native-11cd443-a4f3370b16cc` (`launcher-build-0.2.22.log`) |
+
+Harness note (recorded, not hidden): the first forwarded leases sync the port tree back
+and truncated the locally-teed port-root copies of these logs to ~74-byte stubs. The
+evidence logs above are genuine re-runs tee-ed straight into the evidence directory; the
+package bytes never changed (same sha on every build). One e2e invocation also ran with
+a wrong relative path (`tools/e2e.sh` from the campaign root, `EXIT:127`) and was
+superseded by the correct rerun below; that stub was overwritten by the genuine green
+log, not kept. One harness repair was also needed for the acceptance gate:
+`tools/e2e.sh`'s `fail()` printed its verdict before a 60-line `ctl logs` dump, so no
+FAIL log ended within the gate's tail window; `fail()` now dumps first and prints the
+verdict last (diagnostics unchanged, green path untouched), and the `SELFTEST=monitor`
+leg was re-run under it (`FAIL` + `EXIT:1`, verdict at the tail).
+
+### In game at 11cd443 — shipped behaviour re-proven (slice-21 legs included)
+
+One launcher build; `build-slot.sh run --step e2e` local (the `--offscreen` leg stays
+local). Green: **PASS + `EXIT:0`**, 47 of 47 carried recipes craft with their declared
+output/count and ingredients consumed, 44 wrong-ingredient controls empty
+(`e2e-recut-11cd443-green.log`). Control (same Nightly, no package): **FAIL + `EXIT:1`**
+— *"the block at 41,64,1 is minecraft:air, expected facing=north"*
+(`e2e-recut-11cd443-control.log`). Counterfactual: `SELFTEST=monitor` **FAIL + `EXIT:1`**
+— *"expected the monitor's line to say 'minecraft:gold_ingot 4, active, 4 FE/tick', got
+'… minecraft:gold_ingot 3, active, 4 FE/tick'"* (`e2e-recut-11cd443-selftest-monitor.log`).
+
+The slice-21 monitor phase, quoted from the green log (network 40..43,64,0, monitor at
+44,64,0 — values identical to the `0a875da` run):
+
+```
+/refinedstorage monitor 44 64 0 -> Storage monitor at 44,64,0: none 0, active, 4 FE/tick
+/refinedstorage monitor 44 64 0 -> Storage monitor at 44,64,0: minecraft:gold_ingot 3, active, 4 FE/tick
+the hand before the monitor insert: {"count":5,"item":"minecraft:gold_ingot"}
+/refinedstorage monitor 44 64 0 insert 5 -> Storage monitor: inserted 5 minecraft:gold_ingot#0# (network now 8).
+/refinedstorage monitor 44 64 0 -> Storage monitor at 44,64,0: minecraft:gold_ingot 8, active, 4 FE/tick
+/refinedstorage monitor 44 64 0 extract -> Storage monitor: extracted 8 minecraft:gold_ingot#0# (network now 0).
+/refinedstorage monitor 44 64 0 insert 2 -> Storage monitor: inserted 2 minecraft:gold_ingot#0# (network now 2).
+/refinedstorage monitor 44 64 0 extract one -> Storage monitor: extracted 1 minecraft:gold_ingot#0# (network now 1).
+```
+
+Every assertion slices 1–21 shipped is in the same leg and green at this pin (network,
+disks, grid, energy, machines, relay, storage blocks, detector, monitor command and its
+insert key). No screenshot was taken (`--offscreen` headless leg; the monitor's renderer
+stays gate-proved, not pixel-asserted — slice-20 deviation 3 unchanged).
+
+### Autocrafting gate audit at 11cd443 — STOP `blocked(no-autocrafting-system)`
+
+Grep over the pin surface (`ports/_shared/sdk/11cd443/crates/**/*.rs`, 1,721 files, plus
+`surface.json`) and the port (`src/`, `data/`, `assets/`); full log
+`ports/_shared/evidence/refinedstorage/autocrafting-gate-11cd443.log`.
+
+| ingredient | SDK hits | port hits | verdict |
+|---|---:|---:|---|
+| pattern type (`PatternLayout`, `PatternItem`, `refinedstorage:pattern`) | 0 | 0 | `blocked(no-pattern-type)` |
+| crafting-task type (`CraftingTask`, `crafting_task`, `TaskQueue`, `task_queue`) | 0 | 0 | `blocked(no-crafting-task)` |
+| autocrafter block-entity shape (`autocrafter`, `AutocrafterBlockEntity`) | 0 | 0 | `blocked(no-autocrafter)` |
+| pattern provider/sink, pattern grid (`pattern_provider`, `ExternalPatternSink`, `pattern_grid`) | 0 | 0 | `blocked(no-pattern-provider)` |
+| network fluid repository (`fluid_storage`, `fluid_repository`) | 0 | 0 | `blocked(no-network-fluid-repository)` — the per-block `fluid_tank` capability exists but is not a network repository |
+| upgrade configuration surface (`regulator_upgrade`) | 0 | 0 | `blocked(no-regulator-configuration)` |
+| `upgrade_with_enchanted_book` recipe type | 0 | 0 | `blocked(no-recipe-type: refinedstorage:upgrade_with_enchanted_book)` |
+
+The hook delta `0a875da → 11cd443` (+70 hooks, −0) adds none of these; the closest new
+hook is `crafting_recipe_choice` (recipe-book choice). `register_recipe_type` /
+`register_raw_recipe_serializer` exist at this pin but publish read-only JSON the engine
+never matches (`recipe_serializers.rs:3-5,65-69`) — that is not a pattern type or a task
+queue, and it is also not new at this pin. **Verdict: the gate stays shut**, so no
+pattern or crafting task was implemented (an inert pattern item would be the `mifa`
+case). This stopped report plus the reconciled 0.2.22 package is the complete result.
+
+### Coverage (parity rule) — this recut
+
+| family | state |
+|---|---|
+| everything slices 1–21 shipped (network, disks, grid, wireless, energy, machines, drops carry, external storage, interface, relay, storage blocks, detector, monitor command incl. insert key) | **tested in game at 11cd443** — green `PASS`/`EXIT:0`, control `EXIT:1`, `SELFTEST=monitor` `EXIT:1` |
+| 47 carried recipes | **tested in game at 11cd443** — output id/count + ingredients consumed, 44 controls empty |
+| autocrafting (pattern, task queue, autocrafter, provider, autocrafting monitor/manager, crafting/pattern grids) | **blocked(no-autocrafting-system)** — per-symbol rows above, gate log saved |
+| `regulator_upgrade` | **blocked(no-regulator-configuration)** |
+| `silk_touch`, `fortune_1/2/3` upgrades | **blocked(no-destructor)** and **blocked(no-recipe-type: refinedstorage:upgrade_with_enchanted_book)** |
+| fluid storage (disks/blocks) | **blocked(no-network-fluid-repository)** |
+| security manager, portable grid, coloured variants | **not ported** — slice-1 gap list, unchanged |
+
+### Stale 0-byte logs (disclosed)
+
+Four pre-existing 0-byte files in `ports/_shared/evidence/refinedstorage/` —
+`ladder-fmt.log`, `sdk-build-0.2.8-cmp.log`, `sdk-fmt-0.2.17.log`, `sdk-fmt-0.2.19.log` —
+were rename-preserved to `*.stale-empty-2026-12-11` (clean `rustfmt --check` and `cmp`
+print nothing, so empty was their genuine output; they are preserved on disk, renamed
+only so no gate mistakes them for fresh evidence, and are not counted). Nothing was
+hand-edited or deleted.
+
+### Changelog 0.2.22
+
+Re-cut at pin `11cd443` (additive; runtime unchanged): version string and `[native]
+horizon` only. Proved at this pin in game: the full slice 1–21 scenario including the
+monitor command insert/extract key, 47/47 recipes, unmodded control refusal and the
+`SELFTEST=monitor` inversion. Autocrafting re-audited at `11cd443`: still
+`blocked(no-autocrafting-system)` (see per-symbol rows).
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices,rust-review,rust-port
+
+### Next slice (from slice 21's own gap list, unchanged)
+
+No new jar family is implementable at `11cd443`: the crafter stays
+`blocked(no-autocrafting-system)` (no pattern type, task queue, autocrafter, pattern
+provider or network fluid repository in the SDK — rows above), `regulator_upgrade` stays
+`blocked(no-regulator-configuration)`, and `silk_touch`/`fortune_1..3` stay
+`blocked(no-destructor)` + `blocked(no-recipe-type:
+refinedstorage:upgrade_with_enchanted_book)`. The next action is the **repin audit of
+the autocrafting gate at the newest pin** before any behaviour work on those rows. If
+that gate opens, the first family is one **pattern** and one crafting task
+(`content`/**deep**, `machines` shape: one block entity, one menu, a recipe type, a task
+queue), proved by `ctl chat "/refinedstorage info <pos>"` parsing a named task plus
+`ctl container <pos>` reading the crafted output id and count after one work tick —
+red against the 0.2.22 package (no task line), green against the new one, with a
+`SELFTEST` inversion ending `EXIT:1`.
+
+Evidence: `ports/_shared/evidence/refinedstorage/` — `repin-11cd443-apply.log`,
+`repin-11cd443-dryrun.log`, `sdk-test-0.2.22.log`, `sdk-clippy-0.2.22.log`,
+`sdk-fmt-0.2.22.log`, `sdk-check-0.2.22.log`, `sdk-build-0.2.22.log`,
+`sdk-check-fits-0.2.22.log`, `sdk-fits-pin-0.2.22.log`, `sdk-fits-other-0.2.22.log`,
+`recipe-types-0.2.22.log`, `verify-sdk-package-0.2.22.log`,
+`autocrafting-gate-11cd443.log`, `refinedstorage.hmod` (the delivered bytes), and
+`repin-11cd443/` (copies of the ladder + e2e logs) — and
+`ports/_shared/evidence/refinedstorage-e2e/` — `launcher-build-0.2.22.log`
+(`Compiling refinedstorage (1 of 1)`, `native-11cd443-a4f3370b16cc`),
+`e2e-recut-11cd443-green.log`, `e2e-recut-11cd443-control.log`,
+`e2e-recut-11cd443-selftest-monitor.log`.

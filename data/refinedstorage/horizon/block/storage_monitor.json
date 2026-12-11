@@ -1,0 +1,21 @@
+{
+  "template": "minecraft:barrel",
+  "properties": {
+    "hardness": 2.0,
+    "explosion_resistance": 6.0,
+    "requires_tool": false,
+    "light": 0,
+    "map_color": 11,
+    "sounds": "minecraft:stone",
+    "occludes": true
+  },
+  "state_properties": {
+    "active": {
+      "type": "boolean"
+    }
+  },
+  "default_state": {
+    "active": "false"
+  },
+  "item": true
+}

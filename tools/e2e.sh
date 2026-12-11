@@ -98,6 +98,27 @@
 # after the working relay has passed the input disk's 8, so the run fails.
 # SELFTEST=storageblock asserts the old no-block answer (0 items on the network)
 # after the working storage block has contributed 5, so the run fails.
+# SELFTEST=creativestorage asserts the clipped 64k answer (65,536) on the creative
+# block after the full 100,000 were read, so the run fails.
+#
+# Slice 18 (the creative storage block):
+#  - the empty creative block reads `0/unlimited items, 16 FE/tick` (finite tiers
+#    read 2/4/6/8) and contributes nothing to its network;
+#  - a block item carrying `refinedstorage:storage` with 100,000 diamonds places
+#    into the network and the parsed grid view lists the diamond; the network
+#    total is 100,000 and a grid withdrawal drops it by exactly one stack;
+#  - an identically seeded 64k block clips to 65,536 and charges 8 FE/tick —
+#    the differential that proves the creative block has no ceiling;
+#  - SELFTEST=creativestorage inverts the count and ends EXIT:1.
+#
+# Slice 19 (the detector):
+#  - an unconfigured detector reads `powered=false`;
+#  - configured ABOVE 4 over a network holding 5 diamonds it reads `powered=true`,
+#    raised to ABOVE 10 it reads `powered=false`, EQUAL 5 powers and UNDER 5 does
+#    not, and `/refinedstorage info` parses the same resource/amount/mode/count;
+#  - SELFTEST=detector asserts the final UNDER 5 config still powers, so the run
+#    ends EXIT:1. A control game without the package has no `refinedstorage:detector`
+#    block to set, so the same phase fails there too.
 #
 # Slice 8 (the controller's energy model):
 #  - the controller's buffer is 1,000 FE, its `energy_type` is upstream's four
@@ -166,7 +187,7 @@ export LC_ALL=C
 
 CLONE=$(cd "$(dirname "$0")/../.." && pwd)
 PORT=$(cd "$(dirname "$0")/.." && pwd)
-SHARED=$CLONE/ports/_shared/bin/horizon-1d63e0a5
+SHARED=$CLONE/ports/_shared/bin/horizon-11cd443
 CTL=${CTL:-$SHARED/horizon-ctl}
 # Since the SDK migration (2026-11-18) the mod is one flat `.hmod` the launcher
 # compiles into the game, so GAME must name a game the launcher built with it.
@@ -271,7 +292,7 @@ say() { ctl chat "/$1" >/dev/null; }
 # The LAN guest's own control client: a guest's command runs on the server at
 # the guest's own permission level, which is 0 with guest commands off.
 gctl() { "$CTL" --socket "$GSOCK" "$@"; }
-fail() { echo "FAIL: $*" >&2; ctl logs --lines 60 >&2 || true; exit 1; }
+fail() { ctl logs --lines 60 >&2 || true; echo "FAIL: $*" >&2; exit 1; }
 
 # The non-null slots of the container at a position, as JSON.
 slots() { ctl container "$1" "$2" "$3" | jq -c '[.slots[] | select(. != null)]'; }
@@ -292,6 +313,16 @@ count_of() { # count_of ITEM
 # item opens nothing).
 use_held() { charge_grid 1000; ctl look 0 -90 >/dev/null; ctl wait 2; ctl use-item; }
 use_held_raw() { ctl look 0 -90 >/dev/null; ctl wait 2; ctl use-item; }
+# The network's 1,000 FE buffer drains 30 a tick, and under a loaded slot queue
+# `charge_net`'s own 4-second wait can empty it before the use arrives (measured:
+# a charged use refused `not enough energy: 12 of 16 FE`). Charge immediately
+# before the use, after the aim wait; the chat command and the use queue in order.
+use_held_charged() { # use_held_charged DIM X Y Z
+    ctl look 0 -90 >/dev/null
+    ctl wait 2
+    say "execute in $1 run refinedstorage energy $2 $3 $4 1000"
+    ctl use-item
+}
 # Aim level at a block before right-clicking it (`ctl interact` needs a face of
 # the block visible from where the player stands; `use_held` looks at the sky).
 # Right-click a block with the held item, aiming the crosshair at one of its
@@ -378,8 +409,10 @@ expect_machine() { # expect_machine X Y Z TEXT
 open_menu() { # open_menu X Y Z EXPECTED_CONTAINER_SLOTS
     local tries got
     for tries in 1 2 3; do
-        ctl interact "$1" "$2" "$3" >/dev/null
-        ctl wait 8
+        # A click occasionally fails outright on a loaded box; the slot-count
+        # assertion below is the proof, so absorb the click's own failure here.
+        ctl interact "$1" "$2" "$3" >/dev/null 2>&1 || true
+        ctl wait 8 || true
         got=$(ctl screen 2>/dev/null | jq -r '[ (.slots // [])[] | select(.slot >= 300)] | length' 2>/dev/null || echo 0)
         [ "${got:-0}" = "$4" ] && return 0
         ctl close >/dev/null 2>&1 || true
@@ -1412,8 +1445,7 @@ esac
 ctl screen | jq -e '.screen != "container"' >/dev/null \
     || fail "a use at 0 item FE opened the grid's menu"
 expect_reply "refinedstorage charge 1000" "1000/1000 FE"
-charge_net
-use_held_raw
+use_held_charged minecraft:the_end 48 64 8
 ctl wait 10
 ctl screen | jq -e '.screen == "container"' >/dev/null \
     || fail "the same use with the item charged did not open the view"
@@ -1686,8 +1718,7 @@ echo "== the importer: four speed upgrades shorten the interval to one tick =="
 ctl command "execute in minecraft:the_end run tp @s 43.5 64 17.5" >/dev/null
 ctl wait 4
 charge_net
-ctl interact 43 64 16
-ctl wait 8
+open_menu 43 64 16 13
 stack_slot=$(ctl screen | jq -r '[.slots[] | select(.slot >= 309 and .slot <= 312 and .item == "refinedstorage:stack_upgrade")][0].slot // empty')
 [ -n "$stack_slot" ] || fail "the stack upgrade is not in the importer's upgrade row"
 charge_net
@@ -1708,8 +1739,7 @@ for n in 1 2 3 4; do
     ctl wait 3
     ctl command "execute in minecraft:the_end run tp @s 43.5 64 17.5" >/dev/null
     charge_net
-    ctl interact 43 64 16
-    ctl wait 8
+    open_menu 43 64 16 13
     speed_slot=$(inv_slot refinedstorage:speed_upgrade)
     [ -n "$speed_slot" ] || fail "no speed upgrade in the importer menu's inventory"
     charge_net
@@ -2961,6 +2991,163 @@ charge_net
 expect_reply "refinedstorage info 34 64 22" "5/1024 items"
 echo "  breaking kept the component; re-placing the block restored all 5 diamonds"
 
+echo "== the creative storage block: no ceiling, 16 FE/tick =="
+# Slice 18. One more tier over slice 17's node: upstream's ItemStorageVariant.CREATIVE
+# has a null capacity (no ceiling) and DefaultEnergyUsage.CREATIVE_STORAGE_BLOCK is
+# 16 FE/tick. There is no recipe upstream, so the harness gives the block item with
+# a `refinedstorage:storage` component carrying 100,000 diamonds and places it —
+# the same component path slice 17 proved for 5. The differential is a 64k block
+# seeded identically, which clips to 65,536.
+ctl command "clear @s" >/dev/null
+# Break the 1k block through the survival loot path: `setblock` alone leaves the
+# port's per-position disk cache holding the 5 diamonds even after the block is
+# gone (measured), while `loot_drops` removes that cache entry. Stand due south
+# of the block so the ray does not hit the grid east of it.
+ctl command "gamemode survival"
+ctl give minecraft:diamond_pickaxe 1 >/dev/null
+ctl wait 4
+ctl select minecraft:diamond_pickaxe >/dev/null
+ctl command "execute in minecraft:the_end run tp @s 34.5 64 24.5" >/dev/null
+ctl wait 4
+ctl look-at block 34 64 22 south >/dev/null 2>&1 || true
+ctl wait 2
+ctl break 34 64 22 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s 34.5 64 22.5" >/dev/null
+ctl wait 25
+ctl command "clear @s" >/dev/null
+ctl command "gamemode creative" >/dev/null
+ctl command "execute in minecraft:the_end run kill @e[type=item]" >/dev/null
+ctl wait 6
+charge_net
+# The empty block first: its own info line says `unlimited` and 16 FE/tick.
+ctl command "execute in minecraft:the_end run setblock 34 64 22 refinedstorage:creative_storage_block"
+ctl wait 10
+charge_net
+expect_info 32 64 22 "1 storage block"
+expect_reply "refinedstorage info 34 64 22" "creative, 0/unlimited items"
+expect_reply "refinedstorage info 34 64 22" "16 FE/tick"
+[ "$(net_items 32 64 22)" = 0 ] \
+    || fail "an empty creative block contributed items: $(net_items 32 64 22)"
+echo "  an empty creative storage block: 0/unlimited items, 16 FE/tick"
+ctl command "execute in minecraft:the_end run setblock 34 64 22 minecraft:air"
+ctl wait 6
+# `/give` with a SNBT component builds the item the creative block has no recipe for.
+ctl command "give @s refinedstorage:creative_storage_block[refinedstorage:storage={capacity:0,stacks:[{id:\"minecraft:diamond\",count:100000}]}] 1"
+ctl wait 4
+[ "$(count_of refinedstorage:creative_storage_block)" -ge 1 ] \
+    || fail "the seeded creative block item was not given: $(ctl inventory | jq -c '[.hotbar[],.main[]]|map(select(.item != null))')"
+ctl command "gamemode survival"
+ctl give minecraft:diamond_pickaxe 1 >/dev/null
+ctl wait 4
+ctl command "execute in minecraft:the_end run tp @s 34.5 64 24.5" >/dev/null
+ctl wait 4
+ctl look-at block 34 64 22 south >/dev/null 2>&1 || true
+ctl wait 2
+placed=0
+for _ in 1 2 3; do
+    if ctl place 34 64 22 --item refinedstorage:creative_storage_block >/dev/null 2>&1; then
+        placed=1
+        break
+    fi
+    ctl close >/dev/null 2>&1 || true
+    ctl wait 3
+done
+[ "$placed" = 1 ] || fail "cannot place the seeded creative block: $(ctl screen | jq -c '{screen}')"
+ctl wait 10
+charge_net
+expect_reply "refinedstorage info 34 64 22" "creative, 100000/unlimited items"
+expect_reply "refinedstorage info 34 64 22" "16 FE/tick"
+[ "$(net_items 32 64 22)" = 100000 ] \
+    || fail "the creative block did not expose all 100,000 diamonds: $(net_items 32 64 22)"
+echo "  the creative block's component: 100000/unlimited items, 100000 on the network"
+ctl interact 35 64 22
+ctl wait 8
+charge_net
+creative_view=$(ctl screen | jq -c '[.slots[] | select(.slot >= 300 and .item != null) | {count, item}]')
+echo "  creative grid view: $creative_view"
+[ "$creative_view" = '[{"count":64,"item":"minecraft:diamond"}]' ] \
+    || fail "the grid did not list the creative block's diamonds: $creative_view"
+# A withdrawal draws from the full pool: the view caps a slot at one stack, so
+# the network total falls by exactly 64, not by all 100,000.
+ctl click-slot 300
+ctl wait 8
+charge_net
+ctl close >/dev/null 2>&1 || true
+ctl wait 4
+[ "$(net_items 32 64 22)" = 99936 ] \
+    || fail "the grid could not draw 64 from the creative block's 100000: $(net_items 32 64 22)"
+echo "  a stack withdrawn through the grid leaves 99936 on the creative network"
+# Counterfactual: the finite-tier answer was 65,536. Asserting it on the creative
+# block after 100,000 were read must fail.
+if [ "$SELFTEST" = creativestorage ]; then
+    echo "(selftest: asserting the clipped 64k answer — 65536 items)"
+    [ "$(net_items 32 64 22)" = 65536 ] \
+        || fail "expected the clipped answer (65536), got $(net_items 32 64 22); the creative block holds 100000"
+fi
+ctl command "gamemode creative" >/dev/null
+ctl wait 4
+# Differential: the same 100,000-diamond component on a 64k block clips to 65,536.
+# Break through the survival loot path again so the creative block's cache entry
+# is removed before the finite block is placed at the same position.
+ctl command "gamemode survival"
+ctl give minecraft:diamond_pickaxe 1 >/dev/null
+ctl wait 4
+ctl select minecraft:diamond_pickaxe >/dev/null
+ctl command "execute in minecraft:the_end run tp @s 34.5 64 24.5" >/dev/null
+ctl wait 4
+ctl look-at block 34 64 22 south >/dev/null 2>&1 || true
+ctl wait 2
+ctl break 34 64 22 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s 34.5 64 22.5" >/dev/null
+ctl wait 25
+ctl command "clear @s" >/dev/null
+ctl command "gamemode creative" >/dev/null
+ctl command "execute in minecraft:the_end run kill @e[type=item]" >/dev/null
+ctl wait 6
+charge_net
+ctl command "give @s refinedstorage:64k_storage_block[refinedstorage:storage={capacity:65536,stacks:[{id:\"minecraft:diamond\",count:100000}]}] 1"
+ctl wait 4
+ctl command "gamemode survival"
+ctl give minecraft:diamond_pickaxe 1 >/dev/null
+ctl wait 4
+ctl command "execute in minecraft:the_end run tp @s 34.5 64 24.5" >/dev/null
+ctl wait 4
+ctl look-at block 34 64 22 south >/dev/null 2>&1 || true
+ctl wait 2
+placed=0
+for _ in 1 2 3; do
+    if ctl place 34 64 22 --item refinedstorage:64k_storage_block >/dev/null 2>&1; then
+        placed=1
+        break
+    fi
+    ctl close >/dev/null 2>&1 || true
+    ctl wait 3
+done
+[ "$placed" = 1 ] || fail "cannot place the seeded 64k block: $(ctl screen | jq -c '{screen}')"
+ctl wait 10
+charge_net
+expect_reply "refinedstorage info 34 64 22" "64k, 65536/65536 items"
+expect_reply "refinedstorage info 34 64 22" "8 FE/tick"
+[ "$(net_items 32 64 22)" = 65536 ] \
+    || fail "the 64k block did not clip 100000 to 65536: $(net_items 32 64 22)"
+echo "  the identically seeded 64k block clips to 65536 items (8 FE/tick)"
+# Charge before the menu opens: a grid on a drained network lists nothing even
+# though its storage block still holds the 65,536 (measured). The first charge
+# keeps the node alive through the open; the second lets its tick rebuild the view.
+charge_net
+ctl interact 35 64 22
+ctl wait 8
+charge_net
+ctl wait 6
+finite_view=$(ctl screen | jq -c '[.slots[] | select(.slot >= 300 and .item != null) | {count, item}]')
+echo "  64k grid view: $finite_view"
+[ "$finite_view" = "$creative_view" ] \
+    || fail "the 64k grid view differs from the creative one: $finite_view vs $creative_view"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4
+ctl command "gamemode creative" >/dev/null
+ctl wait 4
+
 echo "== the disk keeps its contents across a relaunch =="
 net minecraft:the_end 40 64 0
 ctl command "execute in minecraft:the_end run tp @s 42.5 64 2.5"
@@ -2982,6 +3169,62 @@ ctl wait 10
 charge_net
 expect_slots '[{"slot":300,"item":"minecraft:gold_ingot","count":3},{"slot":301,"item":"minecraft:cobblestone","count":64}]'
 ctl close
+ctl wait 4
+
+echo "== slice 19: the detector reads a configured resource's network count and signals =="
+# A self-contained network at 30..34,64,22 in the End, away from the storage-block
+# arena. The detector is a plain network node (upstream's DetectorBlock is
+# directional, but the port joins it on every side — recorded deviation), and
+# its signal is the boolean `powered` block state the artefact itself declares.
+ctl command "execute in minecraft:the_end run tp @s 40.5 64 24.5" >/dev/null
+ctl wait 8
+ctl command "execute in minecraft:the_end run setblock 30 64 22 refinedstorage:controller" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 31 64 22 refinedstorage:cable" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 32 64 22 refinedstorage:disk_drive" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 33 64 22 refinedstorage:detector[powered=false]" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 34 64 22 refinedstorage:grid" >/dev/null
+ctl wait 8
+net minecraft:the_end 30 64 22
+charge minecraft:the_end 30 64 22 1000
+# A disk holding five diamonds (the same component shape slice 11 fills).
+ctl command "execute in minecraft:the_end run data merge block 32 64 22 {Items:[{Slot:0b,id:\"refinedstorage:1k_storage_disk\",count:1,components:{\"refinedstorage:storage\":{capacity:1024,stacks:[{id:\"minecraft:diamond\",count:5}]}}}]}" >/dev/null
+ctl wait 8
+charge_net
+# Negative control: no configured resource, so the detector cannot be activated.
+expect_state 33 64 22 "powered=false"
+echo "  an unconfigured detector: powered=false"
+# ABOVE 4 with five diamonds on the network: 5 > 4, so it powers.
+ctl command "execute in minecraft:the_end run data merge block 33 64 22 {DetectorResource:\"minecraft:diamond\",DetectorAmount:4,DetectorMode:\"above\"}" >/dev/null
+ctl wait 10
+charge_net
+expect_state 33 64 22 "powered=true"
+echo "  detector ABOVE 4 with 5 diamonds on the network: powered=true"
+expect_reply "refinedstorage info 33 64 22" "minecraft:diamond 4 above, network 5, powered, 2 FE/tick"
+# Raise the threshold past the count: ABOVE 10 -> unpowered.
+ctl command "execute in minecraft:the_end run data merge block 33 64 22 {DetectorResource:\"minecraft:diamond\",DetectorAmount:10,DetectorMode:\"above\"}" >/dev/null
+ctl wait 10
+charge_net
+expect_state 33 64 22 "powered=false"
+echo "  detector ABOVE 10 with 5 diamonds on the network: powered=false"
+# EQUAL 5 against five diamonds: exact match powers.
+ctl command "execute in minecraft:the_end run data merge block 33 64 22 {DetectorResource:\"minecraft:diamond\",DetectorAmount:5,DetectorMode:\"equal\"}" >/dev/null
+ctl wait 10
+charge_net
+expect_state 33 64 22 "powered=true"
+echo "  detector EQUAL 5 with 5 on the network: powered=true"
+# UNDER 5 against five diamonds: strictly less is false, so unpowered.
+ctl command "execute in minecraft:the_end run data merge block 33 64 22 {DetectorResource:\"minecraft:diamond\",DetectorAmount:5,DetectorMode:\"under\"}" >/dev/null
+ctl wait 10
+charge_net
+expect_state 33 64 22 "powered=false"
+echo "  detector UNDER 5 with 5 on the network: powered=false"
+# Counterfactual: the run that asserts the last config (UNDER 5, unpowered)
+# still powers ends EXIT:1, so the signal assertion can fail.
+if [ "$SELFTEST" = detector ]; then
+    echo "  SELFTEST=detector: asserting UNDER 5 powered (it is unpowered) must fail"
+    expect_state 33 64 22 "powered=true"
+fi
+ctl command "gamemode creative" >/dev/null
 ctl wait 4
 
 echo "== the energy writes need an operator, and the charge names the grid =="
@@ -3091,5 +3334,87 @@ echo "  the hand after charging a stick: $stick"
 case "$stick" in
     *"refinedstorage:energy"*) fail "a charge wrote an energy component onto a stick: $stick" ;;
 esac
-echo "PASS: the wireless transmitter joined its network through the facing side only (offline facing away, active facing the cable), /refinedstorage info named it and its range 16 blocks, a use 2.5 blocks away and one exactly 16 blocks away were accepted, 17 blocks away was refused naming the distance, an offline transmitter refused and a position without one answered so, a use from the End against the overworld transmitter was refused as a different dimension while the same command under execute in was accepted, the item placed against the clicked face and the block dropped itself, every carried recipe crafts in game with its declared output and count (41 now, each with its wrong-ingredient control), the machine casing places, reads back and drops itself, the wireless grid is unbound until it is used on a transmitter and then names it (dimension and position in its own component), a use inside the range opens the network's 9x6 view with 54 slots, a shift-click in the player inventory deposits 5 diamonds on the network and a shift-click on the view withdraws them back, 17 blocks out is refused naming the distance while 16 blocks out opens the view, the same item and binding is refused as a different dimension from the overworld and accepted in the End, the refinedstorage:wireless advancement is not granted by a transmitter alone and is granted by the grid and a transmitter together, two networks in one dimension each listed their own 3 gold while the other network held 3 too, two grids on one network never offered the same items twice, the cable follows its neighbours and the grid is active with a controller, the disk went into the drive and the grid listed what was deposited through its menu, the search filtered it, a shift-click withdrew the diamonds, breaking the controller took the network offline and putting it back restored the disk's gold, a network without a drive listed nothing, a stick did not enter the drive, a vanilla barrel is not a network block, a range upgrade in the transmitter's own upgrade slot raised its range to 24 blocks so the same 17.0-block use was accepted and the wireless grid opened its view naming 24 blocks, the transmitter's four-slot menu showed the upgrade and refused a diamond, a creative range upgrade gave unlimited range (70.5 blocks out accepted, another dimension still refused), the importer turned on its network moved 3 items in 20 ticks without an upgrade and emptied its source in one pass with a stack upgrade (64 in 20 ticks), four speed upgrades made the same 20 ticks move a stack and /refinedstorage info named the upgrade counts and the work interval (9 ticks down to 1), its filter blocked the resource it names while an empty filter imported everything, the exporter moved exactly the 4 gold its filter names into the chest it faces and an exporter with no filter moved nothing, a machine menu showed its 13 slots and its upgrade row refused a diamond, both machine items were given and read back, both machine blocks dropped themselves, the wireless grid's own 1,000 FE buffer fell by exactly 5 on the open, 5 on a deposit and 5 on a withdrawal with no drift over ticks, and at 0 item FE the same deposit was refused for the item's energy while the network stayed online and still printed its own energy line, a survival break of the importer carried its four speed upgrades, its stack upgrade and its dirt filter entry on the item with none of them spilled beside it and the re-placed machine listed every slot where it was, a broken transmitter's four range upgrades travelled the same way, a 4k disk cut a saved 5,000-item component to its own 4,096 and refused the 4,097th item deposited through the grid while its total stayed 4,096 over a 20-tick window, a 16k disk held 16,384 and a 64k disk 65,536, the creative disk took the same 1-item deposit the full 64k disk refused and kept ingesting past 65,536 with its readout saying unlimited, a 4k disk holding 4,096 cobblestone and a 16k storage part made a 16k disk in a crafting table with the 4k disk's contents and the destination's 16,384-item room, the 4k disk was consumed and its own 4k part came back in the cell it left, the crafted disk read 4096/16384 items in the drive and the network totalled 4,096, and the 1k disk's 3 gold and a 4k disk's 4,096 items both kept their contents across a relaunch, placing one of a stack of two payload importers left one item in the hand still carrying its own payload and each placement made a machine with all six slots where they were, a creative break spilled all five slot items on the ground, dropped no machine item and left no importer behind, and /refinedstorage charge and /refinedstorage energy were refused for a level-0 LAN guest that ran the mod's own level-0 info command first, without moving either buffer, while the owner's charge worked and a stick was refused as not a wireless grid with no energy component written, an external storage facing a chest with 8 stones made a grid list them next to an empty disk, a 5-gold deposit through the grid landed in that chest and a withdrawal took it back out, and removing the block or its faced chest dropped exactly the chest's remaining stock from the network while a fresh chest restored all 8, an interface with a diamond in its filter moved the five diamonds from the disk into its nine-slot buffer in one work tick and a hopper beneath the interface listed all five through the ITEMS capability, an unconfigured interface moved nothing, breaking the interface stopped the transfer while a freshly seeded disk kept its five, and re-placing it without a filter still moved nothing, a relay bridging two networks in one block passed the input disk's 8 items to the output network while the output disk stayed empty, a withdrawal through the output grid took the 3 gold from the input disk and a deposit returned them there, turning pass-storage off or breaking the relay made the output network total 0 while the input kept its 8"
+echo "== slice 20/21: the storage monitor reads a resource's network amount =="
+# Slice 21 repaired the command that slice 20 could not register: the retired
+# `[action:text] [arg:text]` usage put a greedy `text` before another argument and
+# the pin's `native_server.rs:usage_nodes` refused it ("a text argument must be
+# last"). Both trailing words are `word` now, so `ctl chat` dispatches the bare
+# readout and the `insert <count>` / `extract [one]` actions. The parsed reply is
+# the oracle, on the same `deposit_from`/`withdraw_to_inventory` transactions.
+monitor_line() { reply "refinedstorage monitor $1 $2 $3" | grep -m1 'Storage monitor at' || true; }
+expect_monitor() { # expect_monitor X Y Z TEXT
+    local line
+    line=$(monitor_line "$1" "$2" "$3")
+    echo "  /refinedstorage monitor $1 $2 $3 -> $line"
+    case "$line" in
+        *"$4"*) ;;
+        *) fail "expected the monitor's line to say '$4', got '$line'" ;;
+    esac
+}
+expect_monitor_cmd() { # expect_monitor_cmd "command text" TEXT
+    local line
+    line=$(reply "$1" | grep -m1 'Storage monitor:' || true)
+    echo "  /$1 -> $line"
+    case "$line" in
+        *"$2"*) ;;
+        *) fail "expected '$1' to answer '$2', got '$line'" ;;
+    esac
+}
+# The monitor joins the long-lived network at 40..43,64,0 beside its grid; the
+# grid and the player's standing position below are the ones every earlier
+# phase uses, so this phase proves the monitor without a new arena.
+ctl command "clear @s" >/dev/null
+ctl command "execute in minecraft:the_end run tp @s 42.5 64 2.5" >/dev/null
+ctl wait 6
+ctl command "execute in minecraft:the_end run setblock 44 64 0 refinedstorage:storage_monitor[facing=north,active=false]" >/dev/null
+ctl wait 8
+net minecraft:the_end 40 64 0
+charge_net
+# This network holds 3 gold and 4,096 cobblestone (the relaunch's census).
+expect_monitor 44 64 0 "none 0, active"
+echo "  an unconfigured monitor: none 0, active"
+ctl command "execute in minecraft:the_end run data merge block 44 64 0 {MonitorResource:\"minecraft:gold_ingot\"}" >/dev/null
+ctl wait 10
+charge_net
+expect_state 44 64 0 "active=true"
+expect_monitor 44 64 0 "minecraft:gold_ingot 3, active, 4 FE/tick"
+echo "  a monitor configured for gold reads the network's 3 gold"
+# Fail capability: the parsed readout is asserted against the wrong count.
+if [ "$SELFTEST" = monitor ]; then
+    echo "  SELFTEST=monitor: asserting 4 gold (it is 3) must fail"
+    expect_monitor 44 64 0 "minecraft:gold_ingot 4, active, 4 FE/tick"
+fi
+# Insert 5 gold with the repaired command, from the main hand.
+ctl give minecraft:gold_ingot 5 >/dev/null
+ctl wait 4
+ctl select minecraft:gold_ingot >/dev/null
+held=$(ctl inventory | jq -c '.held')
+echo "  the hand before the monitor insert: $held"
+[ "$(echo "$held" | jq -r '.item')" = "minecraft:gold_ingot" ] \
+    || fail "the gold is not in the main hand: $held"
+[ "$(echo "$held" | jq -r '.count')" = "5" ] \
+    || fail "the main hand does not hold 5 gold: $held"
+charge_net
+expect_monitor_cmd "refinedstorage monitor 44 64 0 insert 5" "inserted 5 minecraft:gold_ingot"
+expect_monitor 44 64 0 "minecraft:gold_ingot 8, active, 4 FE/tick"
+expect_info 43 64 0 "4104 items in 2 resources"
+echo "  a 5-gold monitor insert raised the readout to 8"
+# Extract the whole stack through the same registered command.
+charge_net
+expect_monitor_cmd "refinedstorage monitor 44 64 0 extract" "extracted 8 minecraft:gold_ingot"
+expect_monitor 44 64 0 "minecraft:gold_ingot 0, active, 4 FE/tick"
+expect_info 43 64 0 "4096 items in 1 resources"
+echo "  a full-stack monitor extract took all 8 gold back out"
+# The second word reaches the one-item rule in game, not just in its unit test.
+ctl give minecraft:gold_ingot 2 >/dev/null
+ctl wait 4
+ctl select minecraft:gold_ingot >/dev/null
+charge_net
+expect_monitor_cmd "refinedstorage monitor 44 64 0 insert 2" "inserted 2 minecraft:gold_ingot"
+charge_net
+expect_monitor_cmd "refinedstorage monitor 44 64 0 extract one" "extracted 1 minecraft:gold_ingot"
+expect_monitor 44 64 0 "minecraft:gold_ingot 1, active, 4 FE/tick"
+echo "  'extract one' took exactly one of the two gold"
+
+echo "PASS: the wireless transmitter joined its network through the facing side only (offline facing away, active facing the cable), /refinedstorage info named it and its range 16 blocks, a use 2.5 blocks away and one exactly 16 blocks away were accepted, 17 blocks away was refused naming the distance, an offline transmitter refused and a position without one answered so, a use from the End against the overworld transmitter was refused as a different dimension while the same command under execute in was accepted, the item placed against the clicked face and the block dropped itself, every carried recipe crafts in game with its declared output and count (41 now, each with its wrong-ingredient control), the machine casing places, reads back and drops itself, the wireless grid is unbound until it is used on a transmitter and then names it (dimension and position in its own component), a use inside the range opens the network's 9x6 view with 54 slots, a shift-click in the player inventory deposits 5 diamonds on the network and a shift-click on the view withdraws them back, 17 blocks out is refused naming the distance while 16 blocks out opens the view, the same item and binding is refused as a different dimension from the overworld and accepted in the End, the refinedstorage:wireless advancement is not granted by a transmitter alone and is granted by the grid and a transmitter together, two networks in one dimension each listed their own 3 gold while the other network held 3 too, two grids on one network never offered the same items twice, the cable follows its neighbours and the grid is active with a controller, the disk went into the drive and the grid listed what was deposited through its menu, the search filtered it, a shift-click withdrew the diamonds, breaking the controller took the network offline and putting it back restored the disk's gold, a network without a drive listed nothing, a stick did not enter the drive, a vanilla barrel is not a network block, a range upgrade in the transmitter's own upgrade slot raised its range to 24 blocks so the same 17.0-block use was accepted and the wireless grid opened its view naming 24 blocks, the transmitter's four-slot menu showed the upgrade and refused a diamond, a creative range upgrade gave unlimited range (70.5 blocks out accepted, another dimension still refused), the importer turned on its network moved 3 items in 20 ticks without an upgrade and emptied its source in one pass with a stack upgrade (64 in 20 ticks), four speed upgrades made the same 20 ticks move a stack and /refinedstorage info named the upgrade counts and the work interval (9 ticks down to 1), its filter blocked the resource it names while an empty filter imported everything, the exporter moved exactly the 4 gold its filter names into the chest it faces and an exporter with no filter moved nothing, a machine menu showed its 13 slots and its upgrade row refused a diamond, both machine items were given and read back, both machine blocks dropped themselves, the wireless grid's own 1,000 FE buffer fell by exactly 5 on the open, 5 on a deposit and 5 on a withdrawal with no drift over ticks, and at 0 item FE the same deposit was refused for the item's energy while the network stayed online and still printed its own energy line, a survival break of the importer carried its four speed upgrades, its stack upgrade and its dirt filter entry on the item with none of them spilled beside it and the re-placed machine listed every slot where it was, a broken transmitter's four range upgrades travelled the same way, a 4k disk cut a saved 5,000-item component to its own 4,096 and refused the 4,097th item deposited through the grid while its total stayed 4,096 over a 20-tick window, a 16k disk held 16,384 and a 64k disk 65,536, the creative disk took the same 1-item deposit the full 64k disk refused and kept ingesting past 65,536 with its readout saying unlimited, a 4k disk holding 4,096 cobblestone and a 16k storage part made a 16k disk in a crafting table with the 4k disk's contents and the destination's 16,384-item room, the 4k disk was consumed and its own 4k part came back in the cell it left, the crafted disk read 4096/16384 items in the drive and the network totalled 4,096, and the 1k disk's 3 gold and a 4k disk's 4,096 items both kept their contents across a relaunch, placing one of a stack of two payload importers left one item in the hand still carrying its own payload and each placement made a machine with all six slots where they were, a creative break spilled all five slot items on the ground, dropped no machine item and left no importer behind, and /refinedstorage charge and /refinedstorage energy were refused for a level-0 LAN guest that ran the mod's own level-0 info command first, without moving either buffer, while the owner's charge worked and a stick was refused as not a wireless grid with no energy component written, an external storage facing a chest with 8 stones made a grid list them next to an empty disk, a 5-gold deposit through the grid landed in that chest and a withdrawal took it back out, and removing the block or its faced chest dropped exactly the chest's remaining stock from the network while a fresh chest restored all 8, an interface with a diamond in its filter moved the five diamonds from the disk into its nine-slot buffer in one work tick and a hopper beneath the interface listed all five through the ITEMS capability, an unconfigured interface moved nothing, breaking the interface stopped the transfer while a freshly seeded disk kept its five, and re-placing it without a filter still moved nothing, a relay bridging two networks in one block passed the input disk's 8 items to the output network while the output disk stayed empty, a withdrawal through the output grid took the 3 gold from the input disk and a deposit returned them there, turning pass-storage off or breaking the relay made the output network total 0 while the input kept its 8, an unconfigured detector read powered=false, one configured ABOVE 4 over five diamonds read powered=true and its parsed info line named minecraft:diamond 4 above network 5 powered 2 FE/tick, raising it to ABOVE 10 made it powered=false and EQUAL 5 powered while UNDER 5 did not, an unconfigured storage monitor read none 0, one configured for gold read its parsed 3 on the network at 4 FE/tick through the repaired /refinedstorage monitor command, that command's insert 5 parsed inserted 5 minecraft:gold_ingot and raised the readout to 8, extract took all 8 back to 0, and extract one took exactly one of a fresh two"
 # The cleanup trap prints EXIT:<status> as the last line.

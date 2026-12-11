@@ -231,3 +231,98 @@ no packed `Cargo.lock`; two builds from an empty lock are `cmp`-identical, both
 `native-0a875da-24d3ac97e389`. The 102-log `--strict` gate is green
 (`missing-exit=0 bad-exit=0`) and `verify-sdk-package.py refinedstorage` (run from
 the campaign root) reports **1/1**.
+
+Slice 18's assertion is `notes.md` §"Slice 18": the fifth storage-block tier,
+`refinedstorage:creative_storage_block`, has no ceiling (upstream's null
+capacity) and charges 16 FE/tick. In game: the empty block reads
+`0/unlimited items, 16 FE/tick` (the four finite tiers read 2/4/6/8); a block
+item whose `refinedstorage:storage` component holds 100,000 diamonds is placed
+at 34,64,22 and the network totals 100,000, the parsed grid view lists the
+diamond and a stack withdrawal leaves 99,936; an identically seeded 64k block
+clips to 65,536 and reads 8 FE/tick. `SELFTEST=creativestorage` asserts the
+clipped 64k answer (65,536) after 100,000 were read and exits 1; the control
+(same Nightly, no package) fails at the first phase. The 110-log `--strict`
+gate is green. The delivered 0.2.18 package is `refinedstorage.hmod`,
+**279,169 B**, SHA-256
+`331aee55440712511e51298c380f54294e3e9d60e3e9d97483e53cf49fb0494c`, 332
+entries, no packed `Cargo.lock`; two builds from an empty lock are
+`cmp`-identical, both `fits` runs print that sha. The launcher build printed
+`Compiling refinedstorage (1 of 1)` and installed
+`native-0a875da-5442c7699b6b`. `verify-sdk-package.py refinedstorage` reports
+**1/1**. Three harness repairs made under load (cache-clearing survival break
+before the creative phase, charging the network immediately before the
+load-sensitive wireless-grid use, and charging before the finite grid read) are
+recorded in `notes.md`; none weakens an assertion and each still fails under its
+`SELFTEST`.
+
+Slice 19's assertion is `notes.md` §"Slice 19": the detector (`refinedstorage:detector`,
+2 FE/tick) compares the configured resource's network amount with a set value under
+UNDER/EQUAL/ABOVE and writes the boolean `powered` block state upstream's
+`DetectorBlock` declares. In game: an unconfigured detector reads `powered=false`;
+configured `ABOVE 4` over five diamonds it reads `powered=true`, `ABOVE 10` reads
+`powered=false`, `EQUAL 5` powers and `UNDER 5` does not; `/refinedstorage info
+33 64 22` parses `minecraft:diamond 4 above, network 5, powered, 2 FE/tick`.
+`SELFTEST=detector` asserts the final (unpowered) config still powers and exits 1;
+a control game without the package has no detector block to set and fails the same
+phase. The red proof is 3 failed of 142 (`runtime-red-slice19-detector.log`), green
+143 passed (`sdk-test-0.2.19.log`), clippy 0 warnings, fmt exit 0, `check` *"Made for
+0a875da"*, two `cmp`-identical builds and both fits (`0a875da made for` and
+`0b14f8a fits`, with full 40-hex shas because the short ids 404). The delivered
+0.2.19 package is `refinedstorage.hmod`, **284,395 B**, SHA-256
+`24d5353ecd60fafa76e22a160d1221de95c330138cdd93478a3e6f7851e07e1c`, 341 entries,
+no packed `Cargo.lock`; `verify-sdk-package.py refinedstorage` reports **1/1**
+including *"package matches the tree"*. The green leg is `PASS` + `EXIT:0` with
+46/46 recipes, the counterfactual and control both end `EXIT:1`, and the strict
+log gate reports **113 logs, ok=113, missing-exit=0, bad-exit=0**. Two in-game
+defects were fixed while proving it (the recipe's object-form ingredients, which
+the pin's loader would not match, and the detector's bare-id lookup against the
+port's `id#damage#components` resource keys) — both recorded in `notes.md`.
+The detector's gate probe is recorded at
+`ports/_shared/evidence/refinedstorage/detector-gate-2026-11-24.md`.
+
+Slice 20's assertion is `notes.md` §"Slice 20": the `storage_monitor` (4 FE/tick) displays
+a configured resource's parsed network amount on its front face through a stamped
+`block_entity_submit` renderer. In game, on the long-lived 40..43,64,0 network: an
+unconfigured monitor reads `none 0, active`; configured for gold it reads
+`minecraft:gold_ingot 3, active, 4 FE/tick` with `active=true`. A 5-gold deposit through
+that network's grid raises the readout to 8 (total 4,104), and a shift-click withdrawal
+takes all 8 back to 0 (total 4,096). `SELFTEST=monitor` asserts 4 where the readout is 3 and
+exits 1; a control game without the package fails at the first phase; the green leg is
+`PASS` + `EXIT:0` with 47/47 recipes and the strict gate is 116 logs, ok=116,
+missing-exit=0, bad-exit=0. The shipped `/refinedstorage monitor` usage has two greedy
+`text` arguments, which the pin refuses ("a text argument must be last"), so it is not
+registered; the orchestrator ruled not to repack, so the readout comes from the
+registered `/refinedstorage info` and insert/extract is exercised through the grid menu
+(recorded as deviation 4 in `notes.md`). The red proof is 3 failed of 149
+(`runtime-red-slice20-monitor.log`),
+green 149 passed (`sdk-test-0.2.20.log`), clippy 0 warnings, fmt exit 0, `check` *"Made for
+0a875da"* (737 API items, 25 hooks), two `cmp`-identical builds and both fits (full
+40-hex build ids; short ids 404). The delivered 0.2.20 package is `refinedstorage.hmod`,
+**299,558 B**, SHA-256 `86aa77a88b9a1931b65eb4c20958ad7d61ed27b982975e3d5907ee350b8c7d1a`,
+353 entries, no packed `Cargo.lock`; `verify-sdk-package.py refinedstorage` reports **1/1**
+including *"package matches the tree"*. The launcher build printed `Compiling refinedstorage
+(1 of 1)` and installed `native-0a875da-39e40d2bbbd2`. The gate probe is
+`storage-monitor-gate-2026-11-25.md`; the GUI, fuzzy mode and redstone-mode properties are
+recorded deviations (the same shape as the detector's), and the visual renderer is not
+pixel-asserted in a headless leg.
+
+Slice 21's assertion is `notes.md` §"Slice 21": the repaired `/refinedstorage monitor` command
+is registered with two `word` arguments (the retired two greedy `text`s were refused by
+`native_server.rs:usage_nodes`), so `ctl chat "/refinedstorage monitor 44 64 0"` parses
+`Storage monitor at 44,64,0: minecraft:gold_ingot 3, active, 4 FE/tick`, `… insert 5` parses
+`inserted 5 minecraft:gold_ingot` and the readout rises 3→8, `extract` returns it to 0 and
+`extract one` takes exactly one of a fresh two. Proving the insert exposed a second port
+defect: the held stack's resource key is `minecraft:gold_ingot#0#` and `monitor_insert` compared
+it to the bare configured id, so the first in-game insert was refused (`e2e-slice21-red-insert.log`,
+`EXIT:1`); one shared `same_resource` id-part match now serves the monitor's three rules. The
+unit reds are 3 failed of 153 (parser stub) and 1 failed of 154 (resource key), green 154
+passed, clippy 0 warnings, fmt exit 0, `check` *"Made for 0a875da"* (737 API items, 25 hooks),
+two `cmp`-identical builds and both fits (full 40-hex build ids). The delivered 0.2.21 package
+is `refinedstorage.hmod`, **300,860 B**, SHA-256
+`0766b114dfda39265621942cdd9cb93b7bf5e64e614bc67c7ed1ef4e14aefd57`, 353 entries, no packed
+`Cargo.lock`; `verify-sdk-package.py refinedstorage` reports **1/1** including *"package
+matches the tree"*. The launcher build printed `Compiling refinedstorage (1 of 1)` and
+installed `native-0a875da-f8a8e070f247`. The green leg is `PASS` + `EXIT:0` with 47/47 recipes,
+control and `SELFTEST=monitor` both end `EXIT:1`, and the strict gate reports **120 logs,
+ok=120, missing-exit=0, bad-exit=0** — all 116 earlier legs still green. No registry/PR call
+was made; 0.2.20 remains the held version.

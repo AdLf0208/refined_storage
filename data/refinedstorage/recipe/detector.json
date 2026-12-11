@@ -1,0 +1,18 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "ERE",
+    "CMC",
+    "EPE"
+  ],
+  "key": {
+    "E": "refinedstorage:quartz_enriched_iron",
+    "C": "minecraft:comparator",
+    "R": "minecraft:redstone_torch",
+    "M": "refinedstorage:machine_casing",
+    "P": "refinedstorage:improved_processor"
+  },
+  "result": {
+    "id": "refinedstorage:detector"
+  }
+}
