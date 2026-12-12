@@ -1,11 +1,11 @@
-# Package receipt — refinedstorage 0.2.22
+# Package receipt — refinedstorage 0.2.23
 
 | field | value |
 |---|---|
-| version | `0.2.22` |
+| version | `0.2.23` |
 | file | `refinedstorage.hmod` |
-| bytes | 300,944 |
-| sha256 | `a13dfaacb82d0fcd74953a8f1476dfc517433471150cfa81149aa608d1551b6e` |
+| bytes | 301,915 |
+| sha256 | `f654e3917d8a60d1d0024c4da88c558003a13ed105e49becb084c9ee1f6fd62f` |
 | source | this tag — the tree here is the source that produced the archive |
 | game | 26.3 |
 | horizon | `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` |

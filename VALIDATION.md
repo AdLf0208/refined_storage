@@ -326,3 +326,22 @@ installed `native-0a875da-f8a8e070f247`. The green leg is `PASS` + `EXIT:0` with
 control and `SELFTEST=monitor` both end `EXIT:1`, and the strict gate reports **120 logs,
 ok=120, missing-exit=0, bad-exit=0** — all 116 earlier legs still green. No registry/PR call
 was made; 0.2.20 remains the held version.
+
+Review fix (PR #1666 item 1, 0.2.23): the monitor insert/extract, relay
+toggle and grid-search commands are operator usages now (`Command::op` at
+level 2, re-checked in the bodies via `runtime::may_mutate_network`); the
+bare monitor and relay readouts stay level 0. In game, a level-0 LAN guest
+runs both readouts, is refused all four mutations, and the network total
+(4097), monitor readout (1 gold), relay property, grid view and its own
+gold (5) are parsed unchanged, while the operator toggle and search clear
+work; `SELFTEST=authz` asserts the guest clear worked and ends `EXIT:1`,
+and the unmodded control ends `EXIT:1` at the first phase. The delivered
+0.2.23 package is `refinedstorage.hmod`, **301,915 B**, SHA-256
+`f654e3917d8a60d1d0024c4da88c558003a13ed105e49becb084c9ee1f6fd62f`, 353
+entries, no packed `Cargo.lock`; two builds are identical, `check` says
+*Made for 11cd443*, fits pin says *11cd443 made for* (other builds refuse:
+3 items changed), and `verify-sdk-package.py refinedstorage` reports
+**1/1** (155 unit tests). Pin `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be` +
+mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`; launcher build
+`native-11cd443-e04e3e952f52`. Full record in `notes.md` under the review
+fix heading. No registry/PR call was made by this slice.

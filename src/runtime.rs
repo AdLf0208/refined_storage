@@ -2268,6 +2268,19 @@ pub fn may_write_energy(level: u8) -> bool {
     level >= ENERGY_LEVEL
 }
 
+/// The operator level the mutating network commands need: the monitor's
+/// insert and extract, the relay's pass-through toggle and the grid search
+/// filter all reach a network or a block at any coordinates the caller
+/// names, so — like the energy writes — they are operator actions (review
+/// fix, PR #1666 item 1). Declared on each mutating usage via `Command::op`
+/// and re-checked in the command bodies.
+pub const MUTATING_COMMAND_LEVEL: u8 = ENERGY_LEVEL;
+
+/// Whether a command source at `level` may run a mutating network command.
+pub fn may_mutate_network(level: u8) -> bool {
+    level >= MUTATING_COMMAND_LEVEL
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4337,6 +4350,21 @@ mod tests {
         assert!(!may_write_energy(1), "a moderator may not charge");
         assert!(may_write_energy(2), "a game master may");
         assert!(may_write_energy(4), "an owner may");
+    }
+
+    #[test]
+    fn only_an_operator_may_mutate_a_network_by_command() {
+        assert_eq!(
+            MUTATING_COMMAND_LEVEL, ENERGY_LEVEL,
+            "the same game master level as the energy writes, as Command::op"
+        );
+        assert!(
+            !may_mutate_network(0),
+            "every player may not insert, extract, toggle or filter"
+        );
+        assert!(!may_mutate_network(1), "a moderator may not");
+        assert!(may_mutate_network(2), "a game master may");
+        assert!(may_mutate_network(4), "an owner may");
     }
 
     // --- slice 14: the external storage ------------------------------------

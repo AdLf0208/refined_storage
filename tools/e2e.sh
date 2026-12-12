@@ -182,6 +182,13 @@
 #    differential) is refused both and neither buffer moves; the owner's charge
 #    works; with a stick in hand the charge is refused as "not a wireless grid"
 #    and the stick gains no energy component.
+#  - review fix (PR #1666 item 1): the mutating monitor insert/extract, relay
+#    toggle and grid search are operator commands too; the level-0 guest runs
+#    the bare monitor and relay readouts, is refused all four mutations, and
+#    the network total, monitor readout, relay property, grid view and the
+#    guest's own gold are parsed unchanged afterwards, while the owner's
+#    toggle and search clear work. SELFTEST=authz asserts the guest's clear
+#    worked, so the run fails.
 set -euo pipefail
 export LC_ALL=C
 
@@ -3416,5 +3423,153 @@ expect_monitor_cmd "refinedstorage monitor 44 64 0 extract one" "extracted 1 min
 expect_monitor 44 64 0 "minecraft:gold_ingot 1, active, 4 FE/tick"
 echo "  'extract one' took exactly one of the two gold"
 
-echo "PASS: the wireless transmitter joined its network through the facing side only (offline facing away, active facing the cable), /refinedstorage info named it and its range 16 blocks, a use 2.5 blocks away and one exactly 16 blocks away were accepted, 17 blocks away was refused naming the distance, an offline transmitter refused and a position without one answered so, a use from the End against the overworld transmitter was refused as a different dimension while the same command under execute in was accepted, the item placed against the clicked face and the block dropped itself, every carried recipe crafts in game with its declared output and count (41 now, each with its wrong-ingredient control), the machine casing places, reads back and drops itself, the wireless grid is unbound until it is used on a transmitter and then names it (dimension and position in its own component), a use inside the range opens the network's 9x6 view with 54 slots, a shift-click in the player inventory deposits 5 diamonds on the network and a shift-click on the view withdraws them back, 17 blocks out is refused naming the distance while 16 blocks out opens the view, the same item and binding is refused as a different dimension from the overworld and accepted in the End, the refinedstorage:wireless advancement is not granted by a transmitter alone and is granted by the grid and a transmitter together, two networks in one dimension each listed their own 3 gold while the other network held 3 too, two grids on one network never offered the same items twice, the cable follows its neighbours and the grid is active with a controller, the disk went into the drive and the grid listed what was deposited through its menu, the search filtered it, a shift-click withdrew the diamonds, breaking the controller took the network offline and putting it back restored the disk's gold, a network without a drive listed nothing, a stick did not enter the drive, a vanilla barrel is not a network block, a range upgrade in the transmitter's own upgrade slot raised its range to 24 blocks so the same 17.0-block use was accepted and the wireless grid opened its view naming 24 blocks, the transmitter's four-slot menu showed the upgrade and refused a diamond, a creative range upgrade gave unlimited range (70.5 blocks out accepted, another dimension still refused), the importer turned on its network moved 3 items in 20 ticks without an upgrade and emptied its source in one pass with a stack upgrade (64 in 20 ticks), four speed upgrades made the same 20 ticks move a stack and /refinedstorage info named the upgrade counts and the work interval (9 ticks down to 1), its filter blocked the resource it names while an empty filter imported everything, the exporter moved exactly the 4 gold its filter names into the chest it faces and an exporter with no filter moved nothing, a machine menu showed its 13 slots and its upgrade row refused a diamond, both machine items were given and read back, both machine blocks dropped themselves, the wireless grid's own 1,000 FE buffer fell by exactly 5 on the open, 5 on a deposit and 5 on a withdrawal with no drift over ticks, and at 0 item FE the same deposit was refused for the item's energy while the network stayed online and still printed its own energy line, a survival break of the importer carried its four speed upgrades, its stack upgrade and its dirt filter entry on the item with none of them spilled beside it and the re-placed machine listed every slot where it was, a broken transmitter's four range upgrades travelled the same way, a 4k disk cut a saved 5,000-item component to its own 4,096 and refused the 4,097th item deposited through the grid while its total stayed 4,096 over a 20-tick window, a 16k disk held 16,384 and a 64k disk 65,536, the creative disk took the same 1-item deposit the full 64k disk refused and kept ingesting past 65,536 with its readout saying unlimited, a 4k disk holding 4,096 cobblestone and a 16k storage part made a 16k disk in a crafting table with the 4k disk's contents and the destination's 16,384-item room, the 4k disk was consumed and its own 4k part came back in the cell it left, the crafted disk read 4096/16384 items in the drive and the network totalled 4,096, and the 1k disk's 3 gold and a 4k disk's 4,096 items both kept their contents across a relaunch, placing one of a stack of two payload importers left one item in the hand still carrying its own payload and each placement made a machine with all six slots where they were, a creative break spilled all five slot items on the ground, dropped no machine item and left no importer behind, and /refinedstorage charge and /refinedstorage energy were refused for a level-0 LAN guest that ran the mod's own level-0 info command first, without moving either buffer, while the owner's charge worked and a stick was refused as not a wireless grid with no energy component written, an external storage facing a chest with 8 stones made a grid list them next to an empty disk, a 5-gold deposit through the grid landed in that chest and a withdrawal took it back out, and removing the block or its faced chest dropped exactly the chest's remaining stock from the network while a fresh chest restored all 8, an interface with a diamond in its filter moved the five diamonds from the disk into its nine-slot buffer in one work tick and a hopper beneath the interface listed all five through the ITEMS capability, an unconfigured interface moved nothing, breaking the interface stopped the transfer while a freshly seeded disk kept its five, and re-placing it without a filter still moved nothing, a relay bridging two networks in one block passed the input disk's 8 items to the output network while the output disk stayed empty, a withdrawal through the output grid took the 3 gold from the input disk and a deposit returned them there, turning pass-storage off or breaking the relay made the output network total 0 while the input kept its 8, an unconfigured detector read powered=false, one configured ABOVE 4 over five diamonds read powered=true and its parsed info line named minecraft:diamond 4 above network 5 powered 2 FE/tick, raising it to ABOVE 10 made it powered=false and EQUAL 5 powered while UNDER 5 did not, an unconfigured storage monitor read none 0, one configured for gold read its parsed 3 on the network at 4 FE/tick through the repaired /refinedstorage monitor command, that command's insert 5 parsed inserted 5 minecraft:gold_ingot and raised the readout to 8, extract took all 8 back to 0, and extract one took exactly one of a fresh two"
+echo "== review fix: the mutating monitor, relay and filter commands need an operator =="
+# PR #1666 item 1: `/refinedstorage monitor … insert/extract`, the relay
+# toggle and the grid search were level-0 commands mutating a network or a
+# block at any coordinates. They are operator usages now (`Command::op` at
+# level 2, re-checked in the bodies, like the energy writes above); the bare
+# monitor and relay readouts stay level 0. The same LAN-guest harness as the
+# energy phase: the guest first reads both readouts (the differential), then
+# is refused every mutation with the parsed state unchanged, and the
+# owner's toggle and search clear work afterwards. SELFTEST=authz asserts
+# the guest's search clear worked, so the run fails on the fix.
+net minecraft:the_end 40 64 0
+charge_net
+ctl command "execute in minecraft:the_end run setblock 36 64 19 refinedstorage:relay[facing=east,pass_storage=true]" >/dev/null
+ctl wait 12
+expect_state 36 64 19 'pass_storage=true'
+say "refinedstorage filter 43 64 0 gold"
+ctl wait 8
+charge_net
+ctl interact 43 64 0
+ctl wait 8
+expect_slots '[{"slot":300,"item":"minecraft:gold_ingot","count":1}]'
+ctl close
+ctl wait 4
+authz_items=$(net_items 43 64 0)
+authz_monitor=$(monitor_line 44 64 0)
+echo "  before the guest leg: network $authz_items items; monitor: $authz_monitor"
+[ "$authz_items" = "4097" ] || fail "the baseline network total is $authz_items, expected 4097 (1 gold + 4096 cobblestone)"
+case "$authz_monitor" in
+    *"minecraft:gold_ingot 1,"*) ;;
+    *) fail "the baseline monitor readout is '$authz_monitor', expected 1 gold" ;;
+esac
+LAN_PORT=$(ctl lan open 0 | jq -r '.port')
+[ "$LAN_PORT" != "null" ] && [ -n "$LAN_PORT" ] \
+    || fail "the host did not reopen its world to LAN for the authz phase"
+echo "  LAN port $LAN_PORT (guest commands off: a guest joins at level 0)"
+rm -f "$GSOCK"
+HORIZON_HOME=$SCRATCH/guest-authz "$CTL" --socket "$GSOCK" launch \
+    --game "$GAME" --headless --resources "$RES" --no-pause >/dev/null
+sleep 3
+CONNECT=$(gctl connect "127.0.0.1:$LAN_PORT" Guest 2>&1 || true)
+echo "  guest connect: $CONNECT"
+JOINED=false
+for _ in $(seq 1 60); do
+    if [ "$(gctl status 2>/dev/null | jq -r '.server.joined // false')" = true ] \
+        && [ "$(gctl status 2>/dev/null | jq -r '.server.loaded // false')" = true ]; then
+        JOINED=true
+        break
+    fi
+    sleep 2
+done
+[ "$JOINED" = true ] || fail "the authz LAN guest never joined"
+ctl command "execute in minecraft:the_end run tp Guest 42.5 64 2.5" >/dev/null
+ctl wait 8
+ctl command "execute in minecraft:the_end run give Guest minecraft:gold_ingot 5" >/dev/null
+ctl wait 8
+guest_gold() {
+    gctl inventory 2>/dev/null | jq -r '[((.hotbar // [])[] | select(.item == "minecraft:gold_ingot") | .count), ((.main // [])[] | select(.item == "minecraft:gold_ingot") | .count)] | add // 0'
+}
+authz_guest_gold=$(guest_gold)
+echo "  the guest's gold before its attempts: $authz_guest_gold"
+guest_reply() { # guest_reply PATTERN: the last matching guest chat line, polled
+    local pat="$1" lines="" tries line=""
+    for tries in $(seq 1 20); do
+        lines=$(gctl messages 8 | jq -r '.chat[]' 2>/dev/null || true)
+        line=$(grep -iE "$pat" <<<"$lines" | tail -1 || true)
+        [ -n "$line" ] && { printf '%s\n' "$line"; return 0; }
+        sleep 1
+    done
+    return 0
+}
+guest_refused() { # guest_refused "command text"
+    local line
+    gctl command "/$1" >/dev/null
+    line=$(guest_reply 'unknown or incomplete command|incorrect argument|permission|not an operator|Only an operator')
+    echo "  the level-0 guest runs /$1 -> ${line:-<no refusal seen>}"
+    case "$line" in
+        *inserted*|*extracted*|*pass-through*|*"Grid search"*)
+            fail "a level-0 guest's /$1 reached the mutation: $line" ;;
+    esac
+    [ -n "$line" ] || fail "a level-0 guest's /$1 was not refused"
+}
+# The differential: the same guest runs the level-0 readouts first, so a
+# refusal below is the permission and not a dead command.
+gctl command "/refinedstorage monitor 44 64 0" >/dev/null
+guest_read=$(guest_reply 'Storage monitor at 44,64,0: minecraft:gold_ingot 1')
+echo "  the level-0 guest's monitor readout: $guest_read"
+case "$guest_read" in
+    *"minecraft:gold_ingot 1,"*) ;;
+    *) fail "the level-0 guest could not run the level-0 monitor readout, so a refusal below would prove nothing: $guest_read" ;;
+esac
+gctl command "/refinedstorage relay 36 64 19" >/dev/null
+guest_read=$(guest_reply 'Relay at 36,64,19.*storage pass-through on')
+echo "  the level-0 guest's relay readout: $guest_read"
+case "$guest_read" in
+    *"storage pass-through on"*) ;;
+    *) fail "the level-0 guest could not run the level-0 relay readout: $guest_read" ;;
+esac
+guest_refused "refinedstorage monitor 44 64 0 extract"
+guest_refused "refinedstorage monitor 44 64 0 insert 5"
+guest_refused "refinedstorage relay 36 64 19 off"
+guest_refused "refinedstorage filter 43 64 0"
+authz_guest_gold_after=$(guest_gold)
+echo "  the guest's gold after its attempts: $authz_guest_gold_after (was $authz_guest_gold)"
+[ "$authz_guest_gold_after" = "$authz_guest_gold" ] \
+    || fail "the refused guest insert/extract moved the guest's gold: $authz_guest_gold -> $authz_guest_gold_after"
+gctl quit >/dev/null 2>&1 || true
+sleep 1
+ctl lan close >/dev/null 2>&1 || true
+ctl wait 10
+# The parsed state a refused mutation must not have moved: the network
+# total, the monitor readout, the relay's property and the grid's view.
+charge_net
+[ "$(net_items 43 64 0)" = "$authz_items" ] \
+    || fail "the refused guest mutations moved the network total: $(net_items 43 64 0), expected $authz_items"
+authz_monitor_after=$(monitor_line 44 64 0)
+case "$authz_monitor_after" in
+    *"minecraft:gold_ingot 1,"*) ;;
+    *) fail "the refused guest extract moved the monitor readout: $authz_monitor_after" ;;
+esac
+echo "  after the guest leg: network $authz_items items; monitor: $authz_monitor_after"
+expect_state 36 64 19 'pass_storage=true'
+charge_net
+ctl interact 43 64 0
+ctl wait 8
+if [ "$SELFTEST" = authz ]; then
+    echo "(selftest: asserting the guest's search clear worked)"
+    expect_slots '[{"slot":300,"item":"minecraft:gold_ingot","count":1},{"slot":301,"item":"minecraft:cobblestone","count":64}]'
+else
+    expect_slots '[{"slot":300,"item":"minecraft:gold_ingot","count":1}]'
+fi
+ctl close
+ctl wait 4
+# The operator's own forms still work, parsed: the relay toggles both ways
+# and clearing the owner's search lists both resources again.
+expect_reply "refinedstorage relay 36 64 19 off" "storage pass-through off"
+expect_state 36 64 19 'pass_storage=false'
+expect_reply "refinedstorage relay 36 64 19 on" "storage pass-through on"
+expect_state 36 64 19 'pass_storage=true'
+say "refinedstorage filter 43 64 0"
+ctl wait 8
+charge_net
+ctl interact 43 64 0
+ctl wait 8
+expect_slots '[{"slot":300,"item":"minecraft:gold_ingot","count":1},{"slot":301,"item":"minecraft:cobblestone","count":64}]'
+ctl close
+ctl wait 4
+echo "  the operator's relay toggle and search clear work after the guest leg"
+
+echo "PASS: the wireless transmitter joined its network through the facing side only (offline facing away, active facing the cable), /refinedstorage info named it and its range 16 blocks, a use 2.5 blocks away and one exactly 16 blocks away were accepted, 17 blocks away was refused naming the distance, an offline transmitter refused and a position without one answered so, a use from the End against the overworld transmitter was refused as a different dimension while the same command under execute in was accepted, the item placed against the clicked face and the block dropped itself, every carried recipe crafts in game with its declared output and count (41 now, each with its wrong-ingredient control), the machine casing places, reads back and drops itself, the wireless grid is unbound until it is used on a transmitter and then names it (dimension and position in its own component), a use inside the range opens the network's 9x6 view with 54 slots, a shift-click in the player inventory deposits 5 diamonds on the network and a shift-click on the view withdraws them back, 17 blocks out is refused naming the distance while 16 blocks out opens the view, the same item and binding is refused as a different dimension from the overworld and accepted in the End, the refinedstorage:wireless advancement is not granted by a transmitter alone and is granted by the grid and a transmitter together, two networks in one dimension each listed their own 3 gold while the other network held 3 too, two grids on one network never offered the same items twice, the cable follows its neighbours and the grid is active with a controller, the disk went into the drive and the grid listed what was deposited through its menu, the search filtered it, a shift-click withdrew the diamonds, breaking the controller took the network offline and putting it back restored the disk's gold, a network without a drive listed nothing, a stick did not enter the drive, a vanilla barrel is not a network block, a range upgrade in the transmitter's own upgrade slot raised its range to 24 blocks so the same 17.0-block use was accepted and the wireless grid opened its view naming 24 blocks, the transmitter's four-slot menu showed the upgrade and refused a diamond, a creative range upgrade gave unlimited range (70.5 blocks out accepted, another dimension still refused), the importer turned on its network moved 3 items in 20 ticks without an upgrade and emptied its source in one pass with a stack upgrade (64 in 20 ticks), four speed upgrades made the same 20 ticks move a stack and /refinedstorage info named the upgrade counts and the work interval (9 ticks down to 1), its filter blocked the resource it names while an empty filter imported everything, the exporter moved exactly the 4 gold its filter names into the chest it faces and an exporter with no filter moved nothing, a machine menu showed its 13 slots and its upgrade row refused a diamond, both machine items were given and read back, both machine blocks dropped themselves, the wireless grid's own 1,000 FE buffer fell by exactly 5 on the open, 5 on a deposit and 5 on a withdrawal with no drift over ticks, and at 0 item FE the same deposit was refused for the item's energy while the network stayed online and still printed its own energy line, a survival break of the importer carried its four speed upgrades, its stack upgrade and its dirt filter entry on the item with none of them spilled beside it and the re-placed machine listed every slot where it was, a broken transmitter's four range upgrades travelled the same way, a 4k disk cut a saved 5,000-item component to its own 4,096 and refused the 4,097th item deposited through the grid while its total stayed 4,096 over a 20-tick window, a 16k disk held 16,384 and a 64k disk 65,536, the creative disk took the same 1-item deposit the full 64k disk refused and kept ingesting past 65,536 with its readout saying unlimited, a 4k disk holding 4,096 cobblestone and a 16k storage part made a 16k disk in a crafting table with the 4k disk's contents and the destination's 16,384-item room, the 4k disk was consumed and its own 4k part came back in the cell it left, the crafted disk read 4096/16384 items in the drive and the network totalled 4,096, and the 1k disk's 3 gold and a 4k disk's 4,096 items both kept their contents across a relaunch, placing one of a stack of two payload importers left one item in the hand still carrying its own payload and each placement made a machine with all six slots where they were, a creative break spilled all five slot items on the ground, dropped no machine item and left no importer behind, and /refinedstorage charge and /refinedstorage energy were refused for a level-0 LAN guest that ran the mod's own level-0 info command first, without moving either buffer, while the owner's charge worked and a stick was refused as not a wireless grid with no energy component written, an external storage facing a chest with 8 stones made a grid list them next to an empty disk, a 5-gold deposit through the grid landed in that chest and a withdrawal took it back out, and removing the block or its faced chest dropped exactly the chest's remaining stock from the network while a fresh chest restored all 8, an interface with a diamond in its filter moved the five diamonds from the disk into its nine-slot buffer in one work tick and a hopper beneath the interface listed all five through the ITEMS capability, an unconfigured interface moved nothing, breaking the interface stopped the transfer while a freshly seeded disk kept its five, and re-placing it without a filter still moved nothing, a relay bridging two networks in one block passed the input disk's 8 items to the output network while the output disk stayed empty, a withdrawal through the output grid took the 3 gold from the input disk and a deposit returned them there, turning pass-storage off or breaking the relay made the output network total 0 while the input kept its 8, an unconfigured detector read powered=false, one configured ABOVE 4 over five diamonds read powered=true and its parsed info line named minecraft:diamond 4 above network 5 powered 2 FE/tick, raising it to ABOVE 10 made it powered=false and EQUAL 5 powered while UNDER 5 did not, an unconfigured storage monitor read none 0, one configured for gold read its parsed 3 on the network at 4 FE/tick through the repaired /refinedstorage monitor command, that command's insert 5 parsed inserted 5 minecraft:gold_ingot and raised the readout to 8, extract took all 8 back to 0, and extract one took exactly one of a fresh two, and the review fix: a level-0 LAN guest ran the bare monitor and relay readouts but monitor extract, monitor insert, a relay toggle and a grid search clear were refused for it with the network total, the monitor readout, the relay property, the grid view and its own gold unchanged, while the operator relay toggle and search clear worked"
 # The cleanup trap prints EXIT:<status> as the last line.

@@ -4486,8 +4486,13 @@ pub(crate) fn on_register_commands(event: &mut RegisterCommandsEvent<'_>) {
     event
         .commands
         .push(Command::new("refinedstorage info <pos:block_pos>"));
-    event.commands.push(Command::new(
+    // The grid search both sets and clears, so every form mutates: an
+    // operator command (review fix, PR #1666 item 1), declared here and
+    // re-checked in the body (`runtime::may_mutate_network`), like the
+    // energy writes below.
+    event.commands.push(Command::op(
         "refinedstorage filter <pos:block_pos> [text:text]",
+        runtime::MUTATING_COMMAND_LEVEL,
     ));
     // The use a wireless grid will make: does this player, here, reach the
     // network this transmitter exposes? (Upstream asks the same question through
@@ -4504,8 +4509,17 @@ pub(crate) fn on_register_commands(event: &mut RegisterCommandsEvent<'_>) {
     // The relay's storage pass-through (slice 16): upstream toggles this on a
     // GUI side button the pin cannot draw, so the same flag is read and written
     // as a block state property by a command, like `/refinedstorage filter`.
-    event.commands.push(Command::new(
+    // Split by form (review fix, PR #1666 item 1): the bare readout stays a
+    // level-0 usage, while the form that carries a state writes the block
+    // property, so it is an operator usage — usages of one command merge
+    // into one tree and each keeps its own level. The body re-checks a
+    // toggle (`runtime::may_mutate_network`).
+    event
+        .commands
+        .push(Command::new("refinedstorage relay <pos:block_pos>"));
+    event.commands.push(Command::op(
         "refinedstorage relay <pos:block_pos> [state:text]",
+        runtime::MUTATING_COMMAND_LEVEL,
     ));
     // The storage monitor's parsed readout, insert and extract (slice 20, repaired
     // in slice 21): its upstream filter slot and front-face clicks are a GUI the
@@ -4513,9 +4527,16 @@ pub(crate) fn on_register_commands(event: &mut RegisterCommandsEvent<'_>) {
     // `/refinedstorage relay`. Both trailing arguments are `word`, not `text`:
     // `native_server.rs:usage_nodes` refuses a greedy `text` that is not last, so
     // the old `[action:text] [arg:text]` usage was never registered (defect fixed
-    // under `## Upstream defects fixed` in notes.md).
-    event.commands.push(Command::new(
+    // under `## Upstream defects fixed` in notes.md). Split by form like the
+    // relay: the bare readout is level 0, the insert/extract form writes the
+    // network from any coordinates, so it is an operator usage, re-checked
+    // in the body before any item moves.
+    event
+        .commands
+        .push(Command::new("refinedstorage monitor <pos:block_pos>"));
+    event.commands.push(Command::op(
         "refinedstorage monitor <pos:block_pos> [action:word] [arg:word]",
+        runtime::MUTATING_COMMAND_LEVEL,
     ));
     // The network's buffer, filled through the capability an FE cable uses.
     // Upstream's controller is filled by its neighbours; the harness has no FE
@@ -4585,6 +4606,20 @@ pub(crate) fn on_run_mod_command(
             );
             return Flow::Cancel;
         };
+        // Insert and extract move a network's items from any coordinates
+        // the caller names, so they are operator actions (review fix):
+        // declared on the usage (`Command::op`) and asked again here, so
+        // the gate does not rest on the dispatcher alone. The bare
+        // readout mutates nothing and stays open to every player.
+        if action != MonitorAction::Readout
+            && !runtime::may_mutate_network(event.source.permission().level())
+        {
+            feedback(
+                host,
+                "Only an operator may insert or extract through a storage monitor (permission level 2).",
+            );
+            return Flow::Cancel;
+        }
         monitor_cmd(host, event.source, *pos, action);
         return Flow::Cancel;
     }
@@ -4598,6 +4633,17 @@ pub(crate) fn on_run_mod_command(
             Some(CommandArgumentValue::String(s)) if s.eq_ignore_ascii_case("on") => Some(true),
             _ => None,
         };
+        // A toggle writes the relay's block property from any coordinates
+        // the caller names, so it is an operator action (review fix):
+        // declared on the usage (`Command::op`) and asked again here. The
+        // bare readout mutates nothing and stays open to every player.
+        if state.is_some() && !runtime::may_mutate_network(event.source.permission().level()) {
+            feedback(
+                host,
+                "Only an operator may change a relay (permission level 2).",
+            );
+            return Flow::Cancel;
+        }
         relay_config(host, *pos, state);
         return Flow::Cancel;
     }
@@ -4652,6 +4698,16 @@ pub(crate) fn on_run_mod_command(
             Flow::Cancel
         }
         "filter" => {
+            // Setting or clearing a grid's search is a write to that
+            // grid's view, so it is an operator action (review fix):
+            // declared on the usage (`Command::op`) and asked again here.
+            if !runtime::may_mutate_network(event.source.permission().level()) {
+                feedback(
+                    host,
+                    "Only an operator may set a grid search (permission level 2).",
+                );
+                return Flow::Cancel;
+            }
             let filter = match event.command.argument("text") {
                 Some(CommandArgumentValue::String(text)) => text.clone(),
                 _ => String::new(),

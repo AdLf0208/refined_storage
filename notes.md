@@ -5024,3 +5024,209 @@ Evidence: `ports/_shared/evidence/refinedstorage/` — `repin-11cd443-apply.log`
 (`Compiling refinedstorage (1 of 1)`, `native-11cd443-a4f3370b16cc`),
 `e2e-recut-11cd443-green.log`, `e2e-recut-11cd443-control.log`,
 `e2e-recut-11cd443-selftest-monitor.log`.
+
+## Review fix (PR #1666 item 1) — mutating commands operator-gated (2026-12-12) — version 0.2.23
+
+Reviewer (levzzz, PR #1666): the monitor, relay and filter commands were
+level-0 commands with no permission, reach, gamemode or network check, so
+any player could remotely withdraw or insert network stacks through the
+monitor, flip any relay's pass-through at any coordinates and rewrite any
+grid's search. Fix per reviewer: operator-gate the mutating forms
+(`Command::op` plus a body permission check) and/or strict reach and
+gamemode authorization, stating the chosen semantics.
+
+### Verified current state before the fix (registrations plus handlers)
+
+Read from `src/support.rs` at 0.2.22 (`on_register_commands`,
+`on_run_mod_command`) before any edit:
+
+| command | registration at 0.2.22 | handler check | mutates |
+|---|---|---|---|
+| `monitor <pos> [action] [arg]` | `Command::new` (level 0) | none | insert and extract move network items; bare form reads |
+| `relay <pos> [on|off]` | `Command::new` (level 0) | none | with a state, writes the block property; bare form reads |
+| `filter <pos> [text]` | `Command::new` (level 0) | none | always (sets or clears the grid search) |
+| `energy`, `charge` | `Command::op` level 2 (slice 13) | `may_write_energy` re-checked in the body | already gated — untouched |
+
+All three named commands were still unprivileged; nothing was already fixed.
+
+### Chosen semantics, and the stated deviations
+
+- **Mutating forms are operator actions (level 2)**, declared on the usage
+  with `Command::op(..., MUTATING_COMMAND_LEVEL)` and re-checked in the
+  body with `runtime::may_mutate_network`, the same two-layer pattern as
+  slice 13's energy writes. Registrations split by form, which the pin
+  supports because usages of one command merge into one tree and each
+  keeps its own level: bare `monitor <pos>` and bare `relay <pos>` stay
+  level-0 readouts, while the monitor form carrying an action, the relay
+  form carrying a state and every `filter` form (set and clear both write)
+  are operator usages.
+- **No reach or gamemode requirement for operators.** The reviewer offered
+  operator-gating and/or reach; this fix chooses operator-gating alone for
+  the write forms. An operator is a trusted server admin, and remote admin
+  use at named coordinates is the established shape of every harness
+  command in this port (energy, charge, info). Requiring physical reach
+  from an operator would break the `execute in <dimension>` harness shape
+  the whole scenario runs on, for no additional trust boundary.
+- **Deviation for non-mutating reads:** `info`, `wireless`, `bound`, `grid`
+  and the bare monitor and relay readouts stay level 0 and reachable from
+  any coordinates, as `info` always was (slice 13's guest differential runs
+  it). They move no items and write no state; the same readout values are
+  also printed by `info`. Every write is now gated.
+- **Deviation from upstream's physical paths:** upstream inserts and
+  extracts through clicks by a player standing at the block, toggles the
+  relay on a GUI side button and searches from the grid client's search
+  box. This port's command forms are harness stand-ins for those GUIs, and
+  gating them at level 2 is stricter for a non-operator than upstream's
+  click would be. The real in-game paths (grid and drive menus, block
+  clicks) are unchanged and were never command-gated; only these command
+  forms changed.
+
+### TDD red, then green
+
+The pure rule landed first as a stub returning `false`, with its test:
+`only_an_operator_may_mutate_a_network_by_command` (level 0 and 1 refused,
+2 and 4 allowed, `MUTATING_COMMAND_LEVEL` equals `ENERGY_LEVEL` equals 2).
+Red run: **154 passed, 1 failed** (`a game master may`), slot exit 101
+(`authz-red-unit.log`). Implementing `may_mutate_network` as
+`level >= MUTATING_COMMAND_LEVEL` made it **155 passed, 0 failed**, exit 0
+(`authz-green-unit.log`, also copied to `sdk-test.log` after rename-
+preserving the previous 154-test log as `sdk-test-pre-authz.log`).
+
+Source changes: `src/runtime.rs` (the level constant, the rule and its
+test); `src/support.rs` (split registrations for monitor and relay,
+operator registration for filter, and a body re-check with a parsed denial
+line in each of the three handlers); `horizon-mod.toml` version 0.2.23 and
+one description sentence; `Cargo.toml` version 0.2.23 (not the identity).
+No content, recipe or behaviour change beyond the gates.
+
+### Ladder (pin `11cd4438f756aa5ed1fb90802dfde0cf7a9e38be`, mixins `e59da9094f0c2fdda6c627fe9eff22dec6a906f0`)
+
+Every cargo step ran through `ports/tools/build-slot.sh` scoped steps
+(`unit`/`fmt`/`lint` forwarded to the remote runner, `build`/`check`
+forwarded, `e2e` local because the leg launches `--offscreen`), with
+`CARGO_INCREMENTAL=0` set by the runner and
+`HORIZON_SDK_BASE=ports/_shared/sdk/11cd443/channel` for check and fits.
+
+| Step | Result |
+|---|---|
+| unit (red) | 154 passed, 1 failed, exit 101 (`authz-red-unit.log`) |
+| unit (green) | **155 passed, 0 failed**, exit 0 (`authz-green-unit.log`) |
+| fmt (`rustfmt --edition 2024 --check` on the three sources) | exit 0 (`authz-fmt.log`) |
+| clippy (`--all-targets --offline -- -D warnings`) | exit 0, 0 warnings (`authz-clippy.log`) |
+| package build ×2 | byte-identical: **301,915 B**, SHA-256 `f654e3917d8a60d1d0024c4da88c558003a13ed105e49becb084c9ee1f6fd62f`, 353 entries, no packed `Cargo.lock` (`authz-build1.log`, `authz-build2.log`, `authz-check-fits.log`) |
+| `cargo horizon-mod check` | exit 0, *Refined Storage uses 740 items of the API … Made for 11cd443* (`authz-check-fits.log`) |
+| `cargo horizon-mod check refinedstorage.hmod` | exit 0, `0.2.23 (native-mod, format native-1/11cd4438…/e59da909…, for 26.3) 301915 bytes, SHA-256 f654e391…` (`authz-check-fits.log`) |
+| fits (pin) | *11cd443 made for*, `FITS_PIN_EXIT:0` (`authz-fits-pin.log`) |
+| fits (other builds 0b14f8a, 0a875da) | *does not fit: 3 items changed* (`profiling::guard`, `BlockStates::block_entity_type`, `profiling::Guard` removed), `FITS_OTHER_EXIT:1` (`authz-fits-other.log`, `authz-check-fits.log`) — recorded, not counted; the pin fit is the gate |
+| `verify-sdk-package.py refinedstorage` | **1/1**, exit 0, including *package matches the tree*, 155 tests, clippy, check, fits, skills gate (`authz-verify-package.log`) |
+| launcher build | `Compiling refinedstorage (1 of 1)`, `native-11cd443-e04e3e952f52`, exit 0 (`launcher-build-authz.log`) |
+| e2e green | **PASS + EXIT:0**, 47 of 47 recipes with 44 wrong-ingredient controls (`e2e-authz-green.log`) |
+| control (unmodded game) | **FAIL + EXIT:1** at the first phase (*the block at 41,64,1 is minecraft:air, expected facing=north*) (`e2e-authz-control.log`) |
+| `SELFTEST=authz` | **FAIL + EXIT:1** at the flipped grid-view assertion (below) (`e2e-authz-selftest.log`) |
+
+The delivered `refinedstorage.hmod` (301,915 B, SHA-256 `f654e391…62f`)
+sits in the port root and as the refreshed evidence copy at
+`ports/_shared/evidence/refinedstorage/refinedstorage.hmod`.
+
+### In-game proof (parsed, same green run)
+
+New final phase in `tools/e2e.sh`, reusing the slice-13 LAN guest harness
+(level 0, guest commands off), with the owner placing a relay at 36,64,19
+(`pass_storage=true`), setting the grid search to `gold` (parsed view
+`[{"count":1,"item":"minecraft:gold_ingot","slot":300}]`), and recording
+baselines (network **4097 items**, monitor `minecraft:gold_ingot 1`). The
+guest is teleported into the End arena and given 5 gold (parsed guest
+inventory: 5). Quoted from `e2e-authz-green.log`:
+
+```
+the guest's gold before its attempts: 5
+the level-0 guest's monitor readout: Storage monitor at 44,64,0: minecraft:gold_ingot 1, inactive, 4 FE/tick
+the level-0 guest's relay readout: Relay at 36,64,19: facing east, storage pass-through on
+the level-0 guest runs /refinedstorage monitor 44 64 0 extract -> Incorrect argument for command
+the level-0 guest runs /refinedstorage monitor 44 64 0 insert 5 -> Incorrect argument for command
+the level-0 guest runs /refinedstorage relay 36 64 19 off -> Incorrect argument for command
+the level-0 guest runs /refinedstorage filter 43 64 0 -> Incorrect argument for command
+the guest's gold after its attempts: 5 (was 5)
+after the guest leg: network 4097 items; monitor: Storage monitor at 44,64,0: minecraft:gold_ingot 1, active, 4 FE/tick
+block(36,64,19): refinedstorage:relay[active=false,facing=east,open=false,pass_storage=true]
+grid view: [{"count":1,"item":"minecraft:gold_ingot","slot":300}]
+/refinedstorage relay 36 64 19 off -> Relay at 36,64,19: facing east, storage pass-through off
+block(36,64,19): refinedstorage:relay[active=false,facing=east,open=false,pass_storage=false]
+/refinedstorage relay 36 64 19 on -> Relay at 36,64,19: facing east, storage pass-through on
+grid view: [{"count":1,"item":"minecraft:gold_ingot","slot":300},{"count":64,"item":"minecraft:cobblestone","slot":301}]
+```
+
+The refusals are the dispatcher's answer for an operator usage run below
+its level (the same shape slice 13 measured for energy and charge); the
+body re-checks are defence in depth behind them and share the tested
+`may_mutate_network` rule. Every quantity a refused mutation could have
+moved was then read back parsed and was unchanged: network total (4097),
+monitor readout (1 gold), relay property (`pass_storage=true`), grid view
+(still gold-filtered) and the guest's own gold (5). The owner's authorized
+paths in the same phase toggle the relay both ways (parsed reply plus
+block state) and clear the search (parsed two-entry view). The carried
+legs in the same run prove the operator monitor forms unchanged: insert 5
+parsed `inserted 5 minecraft:gold_ingot#0#` with the readout rising 3 to
+8, extract returned all 8, and `extract one` took exactly one of a fresh
+two, all before this phase.
+
+Fail capability: `SELFTEST=authz` asserts the guest's search clear worked
+(two-entry view) where the view is still gold-only, ending
+`FAIL: the grid's view is [{"count":1,"item":"minecraft:gold_ingot","slot":300}], expected [...both...]` and `EXIT:1`
+(`e2e-authz-selftest.log`). The unmodded control ends `EXIT:1` at the
+first phase. No screenshot claim is made for this fix: the leg is
+headless chat and container state, with no rendered output to inspect.
+
+### Coverage update (parity rule)
+
+| family | state |
+|---|---|
+| monitor insert/extract commands | **tested in game** — operator insert 5 / extract / extract one parsed (carried legs); level-0 guest extract and insert refused with the network total, monitor readout and guest gold parsed unchanged (this fix) |
+| relay pass-through toggle command | **tested in game** — operator on/off parsed with block state (carried leg and this fix); level-0 guest toggle refused with `pass_storage=true` parsed unchanged |
+| grid search filter command | **tested in game** — operator set/clear parsed through the grid view (carried leg and this fix); level-0 guest clear refused with the gold-filtered view parsed unchanged, `SELFTEST=authz` inverts it |
+| everything else slices 1–21 shipped | **tested in game at 11cd443** — carried legs green in the same run, 47 of 47 recipes, control `EXIT:1` |
+| autocrafting, regulator, silk-touch and fortune upgrades, fluid storage | **blocked(...)** — unchanged from the rows above; re-audit is the next slice |
+
+### Changelog 0.2.23
+
+Review fix for PR #1666 item 1: the mutating forms of the monitor, relay
+and grid-search commands are now operator commands (level 2, declared with
+Command::op and re-checked in the bodies), so a non-operator can no longer
+insert into or extract from a network, toggle a relay, or rewrite a grid
+search from any coordinates. The bare monitor and relay readouts stay open
+to every player. Proved in game with a level-0 LAN guest: both readouts
+answered, all four mutations were refused, and the network total, monitor
+readout, relay property, grid view and the guest's inventory were parsed
+unchanged afterwards, while the operator paths worked. No behaviour change
+for operators; no content change.
+
+Skills: superpowers/using-superpowers,writing-plans,test-driven-development,systematic-debugging,verification-before-completion; BeautifulRust/rust-best-practices
+
+### Next slice
+
+From slice 22's gap list, unchanged by this fix: the **repin audit of the
+autocrafting gate at the newest pin** before any behaviour work on the
+crafter rows (`blocked(no-autocrafting-system)`,
+`blocked(no-regulator-configuration)`, `blocked(no-destructor)` plus
+`blocked(no-recipe-type: refinedstorage:upgrade_with_enchanted_book)`), all
+still shut at `11cd443` per the rows above. If that gate opens, the first
+family is one pattern and one crafting task (`content`/**deep**, `machines`
+shape: one block entity, one menu, a recipe type, a task queue), proved by
+`ctl chat "/refinedstorage info <pos>"` parsing a named task plus
+`ctl container <pos>` reading the crafted output id and count after one
+work tick — red against the 0.2.23 package (no task line), green against
+the new one, with a `SELFTEST` inversion ending `EXIT:1`. The concrete
+`ctl` assertion: the parsed info line must name the queued task's output
+resource and count, where 0.2.23 has no such line to parse.
+
+Evidence: `ports/_shared/evidence/refinedstorage/` — `authz-red-unit.log`,
+`authz-green-unit.log`, `authz-fmt.log`, `authz-clippy.log`,
+`authz-build1.log`, `authz-build2.log`, `authz-check-fits.log`,
+`authz-fits-pin.log`, `authz-fits-other.log`, `authz-fits-other-prev.log`,
+`authz-verify-package.log`, `sdk-test.log` (155 tests, the fresh green
+unit run; the previous 154-test log preserved as `sdk-test-pre-authz.log`),
+`refinedstorage.hmod` (the delivered bytes) — and
+`ports/_shared/evidence/refinedstorage-e2e/` — `launcher-build-authz.log`
+(`Compiling refinedstorage (1 of 1)`, `native-11cd443-e04e3e952f52`),
+`e2e-authz-green.log`, `e2e-authz-selftest.log`, `e2e-authz-control.log`.
+
