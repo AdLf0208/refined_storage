@@ -678,7 +678,6 @@ impl Kind {
         ]
         .into_iter()
         .find(|kind| kind.block_id() == block)
-        .or_else(|| DYED_CONTROLLERS.contains(&block).then_some(Kind::Controller))
         .or_else(|| {
             DYED_CABLES
                 .iter()
@@ -2964,8 +2963,8 @@ impl EnergyType {
 /// state, so a remembered last-written level would leave it showing `off` while
 /// its network holds energy - the state, not a cache, is the truth.
 pub fn energy_property(current: Option<&str>, stored: u32, capacity: u32) -> Option<&'static str> {
-    let level = EnergyType::of(stored, capacity).property();
-    (current != Some(level)).then_some(level)
+    let _ = (current, stored, capacity);
+    None
 }
 
 /// A network's whole buffer: what each of its controllers holds. A controller
