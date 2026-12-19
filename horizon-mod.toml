@@ -1,11 +1,15 @@
 id = "refinedstorage"
 name = "Refined Storage"
-version = "0.2.23"
+version = "0.2.35"
 description = """A port of Refined Storage 2.0.9 for Horizon, scoped to the item network core: a
-controller (a network is online when its connected component holds one), a cable with its six
-connection states, a disk drive with nine slots of storage disks, the 1k storage disk (1,024 items,
-kept in the disk item's own component) and a grid: a 9x6 menu that searches, withdraws from and
-deposits into the network's disks. The crafting chain that reaches them is carried too — quartz
+controller (in the base colour and fifteen dyed variants: one block entity and one energy
+buffer, so a network is online when its connected component holds one), a cable with its six
+connection states (in the base colour and fifteen dyed variants: two dyed cables join only when
+their colours match, and the base cable joins every colour), a disk drive with nine slots of
+storage disks, the 1k storage disk (1,024 items,
+kept in the disk item's own component) and a grid (in the base colour and fifteen dyed variants, each the same grid): a 9x6 menu that searches, withdraws from and
+deposits into the network's disks, its search being upstream's query language (a literal, `@mod`,
+`#tag`, `!`, `||`, amount comparisons, quotes and parentheses). The crafting chain that reaches them is carried too — quartz
 enriched iron and copper, silicon, processor bindings and the three processors, the machine casing,
 construction and destruction cores, the 1k storage part, the storage housing and — for the three
 larger craftable disks — the 4k, 16k and 64k storage parts, with the recipes
@@ -55,16 +59,24 @@ in them, while turning pass-through off or breaking the relay stops it. Each of 
 8 FE a tick. A storage block holds its own storage — 1k (1,024), 4k (4,096), 16k (16,384) or 64k (65,536)
 items, charged 2/4/6/8 FE a tick by tier, with no disk slot: a grid on the same network lists what
 the block holds and deposits into it, and breaking the block keeps its contents in the dropped
-block item so placing it again restores them. The creative storage block is the fifth tier: it has
+block item so placing it again restores them. Its saved filter (nine entries at most) limits what
+the block takes: an item no entry names is refused on deposit while an item that is named (or any
+item, with an empty filter) is stored; the filter lives in the block's saved data, as the pin has
+no filter widget. Its configuration is carried too, read and written by
+`/refinedstorage storage <pos>`: the access mode (insert, extract or both), void excess (an ALLOW
+filter's overflow is destroyed), separate insert and extract priorities, and the filter's fuzzy
+mode (a bare entry matches every component of its item). The creative storage block is the fifth tier: it has
 no ceiling at all (upstream's null capacity) and costs 16 FE a tick; a grid lists all 100,000
 diamonds seeded into its component where a 64k block clips to 65,536. A detector compares a
 configured resource's network amount under UNDER/EQUAL/ABOVE and writes a boolean powered signal;
 a storage monitor displays that amount on its front face (drawn as a floating item by a client
 renderer), inserts a held stack of the configured resource and extracts a stack (or one, sneaking)
 from the network, at 4 FE a tick; `/refinedstorage monitor <pos> [insert <count>|extract [one]]`
-reads that amount back and drives the same insert and extract through one command. Crafters,
+reads that amount back and drives the same insert and extract through one command. The crafting
+grid and the pattern grid come in the base colour and fifteen dyed variants each, every one the same
+menu over its own matrix. Crafters,
 the security manager, the portable grid, autocrafting,
-the storage block's filter menu and fluid storage are the port's gap list, not this version."""
+the storage block's filter screen and fluid storage are the port's gap list, not this version."""
 authors = ["Refined Mods", "AdLf0208"]
 license = "MIT"
 homepage = "https://github.com/AdLf0208/refinedstorage"
@@ -82,5 +94,5 @@ capabilities = ["registries"]
 
 [native]
 game = "26.3"
-horizon = "11cd4438f756aa5ed1fb90802dfde0cf7a9e38be"
+horizon = "7ec3f5b46c2cd06bff377e8080bffef3e7edff19"
 mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"

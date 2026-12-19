@@ -9,13 +9,13 @@
 #   MODE=refused SELFTEST=1  inverted: it must have consumed the item  -> EXIT:1
 #
 # The game is the one the launcher built from the delivered package (GAME/CTL/
-# RES/E2E_TMP/SOCK come from `launcher-game.sh env refinedstorage`), so the
+# RES/E2E_TMP/SOCK come from `hosted workflow env (gh-slice.sh) refinedstorage`), so the
 # transcript names a package whose bytes are the published ones.
 set -euo pipefail
 export LC_ALL=C
 
 PORT=$(cd "$(dirname "$0")/.." && pwd)
-CTL=${CTL:?set CTL (eval "$(ports/tools/launcher-game.sh env refinedstorage)")}
+# REMOVED launcher-game local path (GH-only 2026-12-15): hosted workflow sets env/builds — see gh-slice.sh
 GAME=${GAME:?set GAME}
 RES=${RES:?set RES}
 TMP=${E2E_TMP:-/tmp/opencode}

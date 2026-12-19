@@ -1,0 +1,96 @@
+{
+  "variants": {
+    "active=false,facing=down,open=false": {
+      "x": 270,
+      "model": "refinedstorage:block/crafting_grid/inactive"
+    },
+    "active=false,facing=down,open=true": {
+      "x": 270,
+      "model": "refinedstorage:block/crafting_grid/inactive"
+    },
+    "active=false,facing=east,open=false": {
+      "y": 90,
+      "model": "refinedstorage:block/crafting_grid/inactive"
+    },
+    "active=false,facing=east,open=true": {
+      "y": 90,
+      "model": "refinedstorage:block/crafting_grid/inactive"
+    },
+    "active=false,facing=north,open=false": {
+      "model": "refinedstorage:block/crafting_grid/inactive"
+    },
+    "active=false,facing=north,open=true": {
+      "model": "refinedstorage:block/crafting_grid/inactive"
+    },
+    "active=false,facing=south,open=false": {
+      "y": 180,
+      "model": "refinedstorage:block/crafting_grid/inactive"
+    },
+    "active=false,facing=south,open=true": {
+      "y": 180,
+      "model": "refinedstorage:block/crafting_grid/inactive"
+    },
+    "active=false,facing=up,open=false": {
+      "x": 90,
+      "model": "refinedstorage:block/crafting_grid/inactive"
+    },
+    "active=false,facing=up,open=true": {
+      "x": 90,
+      "model": "refinedstorage:block/crafting_grid/inactive"
+    },
+    "active=false,facing=west,open=false": {
+      "y": 270,
+      "model": "refinedstorage:block/crafting_grid/inactive"
+    },
+    "active=false,facing=west,open=true": {
+      "y": 270,
+      "model": "refinedstorage:block/crafting_grid/inactive"
+    },
+    "active=true,facing=down,open=false": {
+      "x": 270,
+      "model": "refinedstorage:block/crafting_grid/brown"
+    },
+    "active=true,facing=down,open=true": {
+      "x": 270,
+      "model": "refinedstorage:block/crafting_grid/brown"
+    },
+    "active=true,facing=east,open=false": {
+      "y": 90,
+      "model": "refinedstorage:block/crafting_grid/brown"
+    },
+    "active=true,facing=east,open=true": {
+      "y": 90,
+      "model": "refinedstorage:block/crafting_grid/brown"
+    },
+    "active=true,facing=north,open=false": {
+      "model": "refinedstorage:block/crafting_grid/brown"
+    },
+    "active=true,facing=north,open=true": {
+      "model": "refinedstorage:block/crafting_grid/brown"
+    },
+    "active=true,facing=south,open=false": {
+      "y": 180,
+      "model": "refinedstorage:block/crafting_grid/brown"
+    },
+    "active=true,facing=south,open=true": {
+      "y": 180,
+      "model": "refinedstorage:block/crafting_grid/brown"
+    },
+    "active=true,facing=up,open=false": {
+      "x": 90,
+      "model": "refinedstorage:block/crafting_grid/brown"
+    },
+    "active=true,facing=up,open=true": {
+      "x": 90,
+      "model": "refinedstorage:block/crafting_grid/brown"
+    },
+    "active=true,facing=west,open=false": {
+      "y": 270,
+      "model": "refinedstorage:block/crafting_grid/brown"
+    },
+    "active=true,facing=west,open=true": {
+      "y": 270,
+      "model": "refinedstorage:block/crafting_grid/brown"
+    }
+  }
+}
