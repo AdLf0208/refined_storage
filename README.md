@@ -5,13 +5,22 @@ A clean-room Rust port of **Refined Storage 2.0.9**
 
 - **Controller**: a network is online when its connected component holds one, with
   a 1,000 FE buffer, four energy levels, and a per-block charge (a network that
-  cannot pay does no work and says why);
-- **Cable**: carries the network between blocks, with its six connection states;
+  cannot pay does no work and says why) — in the base colour and 15 dyed
+  variants (upstream's 16 controller blocks; `light_blue` is the base
+  controller's model), every colour the same block entity and buffer, with a
+  dye recolouring one in a crafting table;
+- **Cable**: carries the network between blocks, with its six connection states,
+  in the base colour and 15 dyed variants (upstream's 16 cable blocks; the base
+  cable is gray's model) — two dyed cables join only when their colours match,
+  the base cable joins every colour, and a dye recolours one in a crafting table;
 - **Disk Drive**: nine slots of storage disks, opened with a right click;
 - **Storage Disks**: 1k (1,024 items), 4k, 16k, 64k and the creative disk, whose
   capacity travels in the disk item's own component beside its contents (the
   creative one has no ceiling and never refuses an item);
-- **Grid**: a 9x6 menu that searches, withdraws and deposits across the network;
+- **Grid**: a 9x6 menu that searches, withdraws and deposits across the network,
+  in the base colour and 15 dyed variants (upstream's 16 grid blocks;
+  `light_blue` is the base grid's model) — every colour is the same grid, with
+  the same 54-slot view, and a dye recolours one in a crafting table;
 - **Wireless Transmitter**: joins a network through its facing side and answers
   whether a player may use that network — same dimension, online, within 16 blocks;
 - **Wireless Grid**: binds a transmitter's dimension and position into the item, then
@@ -39,6 +48,11 @@ A clean-room Rust port of **Refined Storage 2.0.9**
 - **Upgrades**: range (+8 blocks each, up to four) and creative range for the
   transmitter; speed (two ticks off the work interval, up to four) and stack
   (64 items per pass) for the machines;
+- **Crafting Grid / Pattern Grid**: network grids with a 3x3 crafting matrix, a
+  result slot and, for the pattern grid, a pattern input and encoded output (a
+  blank pattern is encoded from the matrix) — each in the base colour and 15
+  dyed variants, every colour the same menu over its own matrix, with a dye
+  recolouring one in a crafting table;
 - **The in-place disk upgrade**: a smaller disk and the next tier's storage part make
   that bigger disk in one crafting-table step — the contents come across with the
   destination's room, and the source disk's own part is returned.
@@ -56,8 +70,8 @@ spill instead of emptying it. The two energy commands (`/refinedstorage energy`,
 fills: the wireless grid, or nothing.
 
 The rest of the mod (crafters, the security manager, fluids, the portable grid,
-autocrafting, the filter menu on storage blocks, the coloured variants and the
-upgrades whose blocks are not ported)
+autocrafting, the filter screen on storage blocks, the other blocks' coloured
+variants, and the upgrades whose blocks are not ported)
 is the planned gap list in [notes.md](notes.md).
 
 One flat package, the SDK layout: `horizon-mod.toml` is the only manifest,
