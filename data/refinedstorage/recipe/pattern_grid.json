@@ -1,0 +1,11 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "ingredients": [
+    "refinedstorage:grid",
+    "refinedstorage:advanced_processor",
+    "refinedstorage:pattern"
+  ],
+  "result": {
+    "id": "refinedstorage:pattern_grid"
+  }
+}

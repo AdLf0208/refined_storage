@@ -100,6 +100,29 @@
 # after the working storage block has contributed 5, so the run fails.
 # SELFTEST=creativestorage asserts the clipped 64k answer (65,536) on the creative
 # block after the full 100,000 were read, so the run fails.
+# SELFTEST=portable asserts the re-placed portable grid came back empty, so the
+# run fails now that its disk travels on the item; SELFTEST=craftinggrid asserts
+# the network total was left unchanged by a craft, so the run fails now that the
+# result slot consumes the ingredients; SELFTEST=patterngrid asserts the pattern
+# grid left its output empty, so the run fails now that a matching matrix is
+# encoded into a pattern item; SELFTEST=processing asserts the pattern grid left
+# its processing output empty, so the run fails now that the processing cells are
+# encoded; SELFTEST=storagefilter asserts a gold ingot was accepted by a storage
+# block filtered to diamonds, so the run fails now that the filter refuses it;
+# SELFTEST=storageaccess asserts the extract-only storage block accepted a
+# deposit, so the run fails now that the access mode refuses it; the sibling
+# families storagevoid, storagepriority and storagefuzzy invert their own
+# assertions the same way (the kept excess diamond, the low-priority block
+# emptying first, the exact filter accepting a damaged sword);
+# SELFTEST=dyedgrid asserts the white grid's view is empty, so the run fails while
+# the dyed grid is a grid of the same network; SELFTEST=dyedcrafting asserts the
+# white crafting grid's result is empty, so the run fails while its matrix
+# matches a recipe; SELFTEST=dyedcable asserts a black cable joins a white one,
+# so the run fails while two dyed cables of different colours are refused;
+# SELFTEST=dyedcontroller asserts a white controller's network stays offline
+# (it is online), so the run fails; SELFTEST=search asserts a tag
+# term lists a resource outside the tag, so the
+# run fails once the query language filters by tag.
 #
 # Slice 18 (the creative storage block):
 #  - the empty creative block reads `0/unlimited items, 16 FE/tick` (finite tiers
@@ -180,8 +203,9 @@
 #  - /refinedstorage charge and /refinedstorage energy are operator commands: a
 #    level-0 LAN guest (which runs the mod's own level-0 info command, the
 #    differential) is refused both and neither buffer moves; the owner's charge
-#    works; with a stick in hand the charge is refused as "not a wireless grid"
-#    and the stick gains no energy component.
+#    works; with a stick in hand the charge is refused as "not a grid"
+#    (it names the wireless and the portable grid) and the stick gains no
+#    energy component.
 #  - review fix (PR #1666 item 1): the mutating monitor insert/extract, relay
 #    toggle and grid search are operator commands too; the level-0 guest runs
 #    the bare monitor and relay readouts, is refused all four mutations, and
@@ -189,6 +213,19 @@
 #    guest's own gold are parsed unchanged afterwards, while the owner's
 #    toggle and search clear work. SELFTEST=authz asserts the guest's clear
 #    worked, so the run fails.
+# Slice 35 (the dyed controllers):
+#  - the 15 dyed controller ids read back in a row, each its own block;
+#  - a white controller on a fresh network (cable, grid, 1k storage block) is a
+#    controller: its 1,000 FE buffer charges through the block (a full charge
+#    reads 1000/1000 was 0), its energy_type reads back `on`, the grid's 54-slot
+#    menu opens online and lists a 2-emerald deposit;
+#  - a break takes the network offline and a re-place makes it the network's
+#    buffer again (the new block entity reads was 0, then 1000/1000, on), the
+#    stored emeralds still listed;
+#  - the base controller is the differential (same charge reply, same
+#    energy_type), and a survival break of the white controller drops itself.
+# SELFTEST=dyedcontroller asserts the white controller's network stays offline
+# (it is online), so the run fails and ends EXIT:1.
 set -euo pipefail
 export LC_ALL=C
 
@@ -198,7 +235,7 @@ SHARED=$CLONE/ports/_shared/bin/horizon-11cd443
 CTL=${CTL:-$SHARED/horizon-ctl}
 # Since the SDK migration (2026-11-18) the mod is one flat `.hmod` the launcher
 # compiles into the game, so GAME must name a game the launcher built with it.
-# `ports/tools/launcher-game.sh run refinedstorage` builds, exports and runs this
+# `ports/tools/gh-slice.sh (hosted) refinedstorage` builds, exports and runs this
 # script with GAME/CTL/CONTROL_GAME/RES/E2E_TMP/SOCK already exported:
 #   GAME=<launcher-built horizon-client>, CONTROL_GAME=<the same Nightly, no package>
 # The fallback names the retired `tools/horizon.py build` output, which no longer
@@ -227,7 +264,7 @@ WORLD=RefinedStorageE2E
 # asks the same question of the archive).
 package_line() {
     local hmod=$PORT/refinedstorage.hmod sha bytes drift
-    if [ ! -f "$hmod" ]; then
+    if [ ! -f "$PORT/refinedstorage.hmod" ]; then
         echo "package: absent ($hmod)"
         return 1
     fi
@@ -307,7 +344,7 @@ slots() { ctl container "$1" "$2" "$3" | jq -c '[.slots[] | select(. != null)]';
 # to the slot it left, which the order-only list above cannot prove.
 slots_indexed() { ctl container "$1" "$2" "$3" | jq -c '[.slots | to_entries[] | select(.value != null) | {slot: .key} + .value]'; }
 # The open menu's container slots (the grid's view, the drive's disks).
-view() { ctl screen | jq -c '[.slots[] | select(.slot >= 300 and .item != null)]'; }
+view() { ctl screen | jq -c '[(.slots // [])[] | select(.slot >= 300 and .item != null)]'; }
 count_of() { # count_of ITEM
     ctl inventory | jq -r --arg item "$1" \
         '[((.hotbar // [])[] | select(.item == $item) | .count), ((.main // [])[] | select(.item == $item) | .count)] | add // 0'
@@ -338,11 +375,70 @@ use_on_block() { ctl look-at block "$1" "$2" "$3" "$4" >/dev/null; ctl wait 2; c
 # The first player-inventory slot (0-35 in a container menu) holding ITEM.
 inv_slot() { # inv_slot ITEM
     ctl screen | jq -r --arg item "$1" \
-        '[.slots[] | select(.slot < 36 and .item == $item)][0].slot // empty'
+        '[(.slots // [])[] | select(.slot < 36 and .item == $item)][0].slot // empty'
 }
 # The first empty player-inventory slot (0-35 in a container menu).
 empty_inv_slot() {
-    ctl screen | jq -r '[.slots[] | select(.slot < 36 and .item == null)][0].slot // empty'
+    ctl screen | jq -r '[(.slots // [])[] | select(.slot < 36 and .item == null)][0].slot // empty'
+}
+# Slice 30: give ITEM and shift-click it from the inventory into the open grid's
+# network (the pattern grid's proven quick-move deposit). The caller asserts the
+# network total afterwards.
+deposit_grid_item() { # deposit_grid_item ITEM
+    local slot
+    # Exactly one: leftovers of the same item from an earlier step would merge
+    # in the inventory and the quick-move would carry them all.
+    ctl command "clear @s $1" >/dev/null
+    ctl give "$1" 1 >/dev/null
+    ctl wait 4
+    slot=$(inv_slot "$1")
+    [ -n "$slot" ] || fail "no $1 in the grid menu's inventory"
+    charge_net
+    ctl click-slot "$slot" shift
+    ctl wait 8
+    charge_net
+    echo "  deposit $1: network total $(net_items 32 64 22), view $(ctl screen | jq -c '[.slots[] | select(.slot >= 300 and .item != null) | {slot, item, count}]')"
+}
+# Slice 30: take every non-empty view slot back and park it in the inventory, so
+# the next deposit starts from an empty view. A refused deposit stays in its view
+# slot "owned" by the player, and a later deposit merges into it and is never
+# retried (measured: the block-mode gold merged into the allow-mode refusal and
+# the network stayed at 1).
+drain_grid_view() {
+    local tries=0 slot empty
+    while [ "$tries" -lt 8 ]; do
+        tries=$((tries + 1))
+        slot=$(ctl screen | jq -r '[.slots[] | select(.slot >= 300 and .item != null)][0].slot // empty')
+        [ -n "$slot" ] || break
+        ctl click-slot "$slot"
+        ctl wait 2
+        empty=$(empty_inv_slot)
+        [ -n "$empty" ] || fail "no empty inventory slot for the view's stack"
+        ctl click-slot "$empty"
+        ctl wait 2
+    done
+    charge_net
+}
+# Slice 33: take the view stack of ITEM back to the inventory (a refused
+# deposit stays in its view slot owned by the player). Only safe when the
+# network holds no other stack of the same id - the caller arranges that.
+take_view() { # take_view ITEM
+    local slot empty
+    slot=$(ctl screen | jq -r --arg item "$1" \
+        '[(.slots // [])[] | select(.slot >= 300 and .item == $item)][0].slot // empty')
+    [ -n "$slot" ] || fail "no $1 in the grid view to take back"
+    ctl click-slot "$slot"
+    ctl wait 2
+    empty=$(empty_inv_slot)
+    [ -n "$empty" ] || fail "no empty inventory slot for the taken $1"
+    ctl click-slot "$empty"
+    ctl wait 2
+}
+# How many of ITEM the open grid's view slots list (the refused stacks and the
+# network's own entries together).
+view_item_count() { # view_item_count ITEM
+    ctl screen | jq -r --arg item "$1" \
+        '[.slots[] | select(.slot >= 300 and .item == $item) | .count] | add // 0'
 }
 expect_slots() { # expect_slots JSON
     local got want
@@ -426,6 +522,15 @@ open_menu() { # open_menu X Y Z EXPECTED_CONTAINER_SLOTS
         ctl wait 4
     done
     fail "the menu at $1,$2,$3 has ${got:-0} container slots, expected $4: $(ctl screen | jq -c '{screen,slots:((.slots // [])|length)}')"
+}
+shot() { # shot NAME: the rendered GUI of the leg, for the hosted e2e-shots artifact
+    [ -n "${SHOT_DIR:-}" ] || return 0
+    mkdir -p "$SHOT_DIR"
+    if ctl screenshot "$SHOT_DIR/$1.png" >/dev/null 2>&1 && [ -f "$SHOT_DIR/$1.png" ]; then
+        echo "  screenshot $1: sha256 $(sha256sum "$SHOT_DIR/$1.png" | cut -d' ' -f1) ($(stat -c%s "$SHOT_DIR/$1.png") B)"
+    else
+        echo "  screenshot $1: no PNG written"
+    fi
 }
 # How many items `/refinedstorage info` totals for a network.
 net_items() { # net_items X Y Z
@@ -649,15 +754,20 @@ echo "== a use in range is accepted, beyond it refused naming the reason =="
 charge minecraft:the_end 52 64 4
 ctl tp 54.5 64 6.5 # exact coordinates: `tp @s` would centre them
 ctl wait 6
+# Charged immediately before each command: the transmitter draws 16 FE/tick and
+# a loaded box's chat round trip can outlast a 1,000 FE buffer charged earlier.
+charge minecraft:the_end 52 64 4
 expect_reply "refinedstorage wireless 54 64 4 minecraft:the_end" "accepted (2.5 of 16 blocks"
 # The boundary is inclusive: exactly 16 blocks out (z = 4 + 16), same y, same x.
 ctl tp 54 64 20
 ctl wait 6
+charge minecraft:the_end 52 64 4
 expect_reply "refinedstorage wireless 54 64 4 minecraft:the_end" "accepted (16.0 of 16 blocks"
 ctl tp 54 64 21
 ctl wait 6
+charge minecraft:the_end 52 64 4
 if [ "$SELFTEST" = 1 ]; then
-    echo "(selftest: asserting a use 17 blocks out is accepted)"
+    echo "(selftest, must fail) asserting a use 17 blocks out is accepted"
     expect_reply "refinedstorage wireless 54 64 4 minecraft:the_end" "accepted (17.0 of 16 blocks"
 else
     expect_reply "refinedstorage wireless 54 64 4 minecraft:the_end" "refused (out of range: 17.0 > 16 blocks"
@@ -819,6 +929,90 @@ ctl wait 8
 charge_net
 expect_slots '[{"slot":300,"item":"minecraft:gold_ingot","count":3},{"slot":301,"item":"minecraft:diamond","count":5}]'
 
+echo "== the search query language: @mod, #tag, !, ||, counts, quotes =="
+# One more resource, of another mod and in a tag the others are not in, so
+# every term has something to include and something to leave out.
+charge minecraft:the_end 40 64 0
+ctl give refinedstorage:silicon 2
+ctl wait 4
+charge_net
+silicon_slot=$(inv_slot refinedstorage:silicon)
+[ -n "$silicon_slot" ] || fail "no silicon stack in the menu's player inventory"
+ctl click-slot "$silicon_slot"
+ctl wait 2
+charge_net
+# Slot 302 is the first empty view slot: a click on an occupied one swaps
+# with the cursor instead of depositing.
+ctl click-slot 302
+ctl wait 8
+charge_net
+expect_slots '[{"slot":300,"item":"refinedstorage:silicon","count":2},{"slot":301,"item":"minecraft:gold_ingot","count":3},{"slot":302,"item":"minecraft:diamond","count":5}]'
+# `@` is the mod id (the id's namespace).
+say "refinedstorage filter 43 64 0 @minecraft"
+ctl wait 8
+charge_net
+expect_slots '[{"slot":300,"item":"minecraft:gold_ingot","count":3},{"slot":301,"item":"minecraft:diamond","count":5}]'
+say "refinedstorage filter 43 64 0 @refinedstorage"
+ctl wait 8
+charge_net
+expect_slots '[{"slot":300,"item":"refinedstorage:silicon","count":2}]'
+# `#` is a tag name: the silicon is in c:silicon, the others are not.
+say "refinedstorage filter 43 64 0 #c:silicon"
+ctl wait 8
+charge_net
+if [ "$SELFTEST" = search ]; then
+    echo "(selftest: asserting a tag term lists a resource outside the tag)"
+    expect_slots '[{"slot":300,"item":"minecraft:gold_ingot","count":3}]'
+else
+    expect_slots '[{"slot":300,"item":"refinedstorage:silicon","count":2}]'
+fi
+# A tag nobody is in lists nothing: the tag read is not "match everything".
+say "refinedstorage filter 43 64 0 #no_such_tag"
+ctl wait 8
+charge_net
+expect_slots '[]'
+# `!` negates.
+say "refinedstorage filter 43 64 0 !minecraft"
+ctl wait 8
+charge_net
+expect_slots '[{"slot":300,"item":"refinedstorage:silicon","count":2}]'
+# `||` is either side.
+say "refinedstorage filter 43 64 0 gold||diamond"
+ctl wait 8
+charge_net
+expect_slots '[{"slot":300,"item":"minecraft:gold_ingot","count":3},{"slot":301,"item":"minecraft:diamond","count":5}]'
+# Count comparisons read the network total, not the stack.
+say "refinedstorage filter 43 64 0 >4"
+ctl wait 8
+charge_net
+expect_slots '[{"slot":300,"item":"minecraft:diamond","count":5}]'
+say "refinedstorage filter 43 64 0 =3"
+ctl wait 8
+charge_net
+expect_slots '[{"slot":300,"item":"minecraft:gold_ingot","count":3}]'
+# A quoted literal is one term.
+say "refinedstorage filter 43 64 0 \"gold_ing\""
+ctl wait 8
+charge_net
+expect_slots '[{"slot":300,"item":"minecraft:gold_ingot","count":3}]'
+# Parentheses group, and `&&` binds tighter than `||`.
+say "refinedstorage filter 43 64 0 (gold||diamond) && >4"
+ctl wait 8
+charge_net
+expect_slots '[{"slot":300,"item":"minecraft:diamond","count":5}]'
+say "refinedstorage filter 43 64 0"
+ctl wait 8
+charge_net
+expect_slots '[{"slot":300,"item":"refinedstorage:silicon","count":2},{"slot":301,"item":"minecraft:gold_ingot","count":3},{"slot":302,"item":"minecraft:diamond","count":5}]'
+# Take the silicon back out so the phases after this one read the same view
+# they did before it (gold then diamond).
+ctl click-slot 300 shift
+ctl wait 8
+charge_net
+expect_slots '[{"slot":300,"item":"minecraft:gold_ingot","count":3},{"slot":301,"item":"minecraft:diamond","count":5}]'
+[ "$(count_of refinedstorage:silicon)" = 2 ] \
+    || fail "the withdrawn silicon is not in the inventory: $(ctl inventory | jq -c '[.hotbar // [], .main // []]')"
+
 echo "== a shift-click on the diamond view withdraws it into the inventory =="
 charge minecraft:the_end 40 64 0
 charge_net
@@ -832,6 +1026,205 @@ charge_net
 expect_info 43 64 0 "1 disks, 3 items in 1 resources"
 ctl close
 ctl wait 4
+
+echo "== every dyed grid is a grid: 15 ids, the same 54-slot view as the base =="
+python3 "$PORT/tools/gen_dyed_grids.py" --check || fail "the dyed grid content drifted from its generator"
+# Upstream registers one grid block per dye (#refinedstorage:grids names 16
+# variants; light_blue is the base grid's model, so the port carries 15 more).
+# The dyed grid is the same kind as the base: its own block id, the same
+# 9x6 menu, the same view of the same disk. The base variant is the
+# differential: the same network, the same state, one menu at a time.
+ctl command "execute in minecraft:the_end run tp @s 40.5 64 13.5"
+x=40
+for colour in white orange magenta yellow lime pink gray light_gray cyan purple blue brown green red black; do
+    ctl command "execute in minecraft:the_end run setblock $x 64 11 refinedstorage:${colour}_grid" >/dev/null
+    x=$((x + 1))
+done
+ctl wait 10
+x=40
+for colour in white orange magenta yellow lime pink gray light_gray cyan purple blue brown green red black; do
+    expect_state "$x" 64 11 "refinedstorage:${colour}_grid"
+    x=$((x + 1))
+done
+# The row was only for the read-back: it is a controller-less network of grids,
+# and the phases after this one count the first network's nodes.
+ctl command "execute in minecraft:the_end run fill 40 64 11 54 74 11 minecraft:air" >/dev/null
+ctl wait 8
+ctl command "execute in minecraft:the_end run setblock 44 64 0 refinedstorage:white_grid[facing=north]" >/dev/null
+ctl command "execute in minecraft:the_end run tp @s 44.5 64 2.5"
+ctl wait 8
+# The 1,000 FE buffer must hold the charge of both grids and the drive for the
+# active assertion below (the row phase above spent ticks without a top-up).
+charge_net
+expect_state 44 64 0 'refinedstorage:white_grid'
+expect_state 44 64 0 'active=true'
+charge_net
+expect_info 44 64 0 "5 nodes, 1 controller, 1 drive, 2 grid"
+open_menu 44 64 0 54
+charge_net
+# Two grids of one network never show the same items twice (the phase above):
+# the base grid at 43,64,0 has already promised the 3 gold, so the dyed grid
+# shows nothing of it. A resource no other grid promises proves the same menu
+# reconciles: the 2 diamonds deposited below appear here and leave again.
+expect_slots '[]'
+ctl command "clear @s minecraft:diamond" >/dev/null
+ctl give minecraft:diamond 2
+ctl wait 4
+ctl click-slot "$(inv_slot minecraft:diamond)"
+ctl wait 2
+charge_net
+ctl click-slot 300
+ctl wait 8
+charge_net
+if [ "$SELFTEST" = dyedgrid ]; then
+    echo "(selftest: must fail) asserting the dyed grid's view is empty"
+    expect_slots '[]'
+else
+    expect_slots '[{"slot":300,"item":"minecraft:diamond","count":2}]'
+fi
+shot dyed-grid-menu
+expect_info 44 64 0 "1 disks, 5 items in 2 resources"
+ctl click-slot 300 shift
+ctl wait 8
+charge_net
+expect_slots '[]'
+expect_info 44 64 0 "1 disks, 3 items in 1 resources"
+ctl close
+ctl wait 4
+echo "== a dyed grid drops itself =="
+ctl command "gamemode survival"
+ctl give minecraft:diamond_pickaxe 1
+ctl wait 4
+ctl select minecraft:diamond_pickaxe
+ctl command "execute in minecraft:the_end run tp @s 44.5 64 2.5"
+ctl wait 6
+broken=$(ctl break 44 64 0) || fail "cannot break the white grid: $broken"
+echo "  white grid drops: $(echo "$broken" | jq -c '.drops')"
+[ "$(echo "$broken" | jq -r '.drops["refinedstorage:white_grid"] // 0')" -ge 1 ] \
+    || fail "the white grid did not drop itself: $(echo "$broken" | jq -c '.drops')"
+[ "$(echo "$broken" | jq -r '.drops | has("minecraft:gold_ingot")')" = "false" ] \
+    || fail "the white grid's view spilled gold on the break: $(echo "$broken" | jq -c '.drops')"
+ctl command "gamemode creative"
+ctl command "clear @s"
+ctl wait 4
+# The base variant is the differential: the same network, the same disk, the
+# same state, and the base grid answers the 3 gold the dyed one saw as promised.
+charge_net
+open_menu 43 64 0 54
+charge_net
+expect_slots '[{"slot":300,"item":"minecraft:gold_ingot","count":3}]'
+ctl close
+ctl wait 4
+
+echo "== the dyed cables: 15 ids, and two dyed cables join only when their colour matches =="
+python3 "$PORT/tools/gen_dyed_cables.py" --check || fail "the dyed cable content drifted from its generator"
+# Upstream registers one cable block per dye (#refinedstorage:cables names all
+# 16; the base cable is gray's model, so the port carries 15 more). The row
+# proves each id is its own block; the network below proves the two rules.
+ctl command "execute in minecraft:the_end run tp @s 40.5 64 3.5"
+x=32
+for colour in white orange magenta light_blue yellow lime pink light_gray cyan purple blue brown green red black; do
+    ctl command "execute in minecraft:the_end run setblock $x 64 2 refinedstorage:${colour}_cable" >/dev/null
+    x=$((x + 1))
+done
+ctl wait 10
+x=32
+for colour in white orange magenta light_blue yellow lime pink light_gray cyan purple blue brown green red black; do
+    expect_state "$x" 64 2 "refinedstorage:${colour}_cable"
+    x=$((x + 1))
+done
+ctl command "execute in minecraft:the_end run fill 32 64 2 46 74 2 minecraft:air" >/dev/null
+ctl wait 8
+
+# The white cable in the base cable's place on the first network: the same six
+# connection bits (controller west, drive east, nothing else) and the same
+# 54-slot view of the disk, with the base cable as the differential below.
+ctl command "execute in minecraft:the_end run tp @s 41.5 64 2.5"
+ctl command "execute in minecraft:the_end run setblock 41 64 0 refinedstorage:white_cable"
+ctl wait 12
+charge_net
+expect_state 41 64 0 'refinedstorage:white_cable'
+expect_state 41 64 0 'west=true'
+expect_state 41 64 0 'east=true'
+expect_state 41 64 0 'north=false'
+expect_state 41 64 0 'south=false'
+expect_state 41 64 0 'up=false'
+expect_state 41 64 0 'down=false'
+# The grid is opened from the drive's far side: `ctl interact` clicks along the
+# player's ray, so from 41.5 the drive at 42,64,0 sits in front of the grid
+# (measured in run 50446223279: the drive's 9-slot menu opened instead).
+ctl command "execute in minecraft:the_end run tp @s 44.5 64 2.5"
+ctl wait 6
+charge_net
+open_menu 43 64 0 54
+charge_net
+expect_slots '[{"slot":300,"item":"minecraft:gold_ingot","count":3}]'
+# A fresh deposit and withdrawal through the same menu: the dyed cable is a
+# full network path, not only a read.
+ctl command "clear @s minecraft:emerald" >/dev/null
+ctl give minecraft:emerald 1
+ctl wait 4
+ctl click-slot "$(inv_slot minecraft:emerald)" shift
+ctl wait 8
+charge_net
+[ "$(view_item_count minecraft:emerald)" = 1 ] \
+    || fail "the white cable's grid did not list the deposited emerald: $(view)"
+take_view minecraft:emerald
+ctl wait 4
+charge_net
+[ "$(view_item_count minecraft:emerald)" = 0 ] \
+    || fail "the emerald came back out of the network but the view still lists it: $(view)"
+shot dyed-cable-grid
+ctl close
+ctl wait 4
+
+# The colour rule (upstream's ColoredConnectionStrategy): a black cable beside
+# the white one is refused on both sides and is a network of its own, while a
+# second white cable - and then the default gray one - joins it.
+ctl command "execute in minecraft:the_end run setblock 41 64 1 refinedstorage:black_cable"
+ctl wait 10
+charge_net
+if [ "$SELFTEST" = dyedcable ]; then
+    echo "(selftest: must fail) asserting a black cable joins the white one"
+    expect_state 41 64 0 'south=true'
+else
+    expect_state 41 64 0 'south=false'
+    expect_state 41 64 1 'north=false'
+    expect_info 41 64 1 "offline (1 nodes, 0 controller, 0 drive, 0 grid)"
+fi
+ctl command "execute in minecraft:the_end run setblock 41 64 1 refinedstorage:white_cable"
+ctl wait 10
+charge_net
+expect_state 41 64 0 'south=true'
+expect_info 41 64 1 "online (5 nodes, 1 controller, 1 drive, 1 grid)"
+ctl command "execute in minecraft:the_end run setblock 41 64 1 refinedstorage:cable"
+ctl wait 10
+charge_net
+expect_state 41 64 0 'south=true'
+ctl command "execute in minecraft:the_end run setblock 41 64 1 minecraft:air"
+ctl wait 6
+
+echo "== a dyed cable drops itself =="
+ctl command "gamemode survival"
+ctl give minecraft:diamond_pickaxe 1
+ctl wait 4
+ctl select minecraft:diamond_pickaxe
+ctl wait 6
+ctl command "execute in minecraft:the_end run tp @s 41.5 64 2.5"
+ctl wait 6
+broken=$(ctl break 41 64 0) || fail "cannot break the white cable: $broken"
+echo "  white cable drops: $(echo "$broken" | jq -c '.drops')"
+[ "$(echo "$broken" | jq -r '.drops["refinedstorage:white_cable"] // 0')" -ge 1 ] \
+    || fail "the white cable did not drop itself: $(echo "$broken" | jq -c '.drops')"
+ctl command "gamemode creative"
+ctl command "clear @s"
+ctl command "execute in minecraft:the_end run setblock 41 64 0 refinedstorage:cable"
+ctl wait 8
+charge_net
+# The base cable is the differential: the same six bits and the same view.
+expect_state 41 64 0 'refinedstorage:cable'
+expect_state 41 64 0 'west=true'
+expect_state 41 64 0 'east=true'
 
 echo "== a broken controller takes the network offline; the disk keeps the gold =="
 ctl command "gamemode survival"
@@ -932,8 +1325,7 @@ expect_info 50 64 0 "online (3 nodes, 1 controller, 0 drive, 1 grid); 0 disks, 0
 ctl command "execute in minecraft:the_end run tp @s 49.5 64 2.5"
 ctl wait 4
 charge_net
-ctl interact 50 64 0
-ctl wait 8
+open_menu 50 64 0 54
 charge_net
 expect_slots '[]'
 ctl close
@@ -943,8 +1335,7 @@ charge minecraft:the_end 40 64 0
 ctl command "execute in minecraft:the_end run tp @s 42.5 64 2.5"
 ctl wait 4
 charge_net
-ctl interact 43 64 0
-ctl wait 8
+open_menu 43 64 0 54
 charge_net
 expect_slots '[{"slot":300,"item":"minecraft:gold_ingot","count":3}]'
 ctl close
@@ -1542,7 +1933,7 @@ diamond_slot=$(inv_slot minecraft:diamond)
 charge_net
 ctl click-slot "$diamond_slot" shift
 ctl wait 8
-ctl screen | jq -e '[.slots[] | select(.slot >= 300 and .item == "minecraft:diamond")] == []' >/dev/null \
+ctl screen | jq -e '[(.slots // [])[] | select(.slot >= 300 and .item == "minecraft:diamond")] == []' >/dev/null \
     || fail "a diamond entered the transmitter's upgrade slot"
 [ "$(count_of minecraft:diamond)" = 1 ] || fail "the refused diamond left the inventory"
 charge_net
@@ -2208,9 +2599,10 @@ ctl command "gamemode creative" >/dev/null
 ctl give minecraft:diamond_pickaxe 1 >/dev/null
 ctl wait 4
 ctl select minecraft:diamond_pickaxe >/dev/null
-# Two and a half blocks out: inside creative's reach, outside pickup range, so
-# the spill stays on the ground for the reply to list.
-ctl command "execute in minecraft:the_end run tp @s 47.5 64 20.5" >/dev/null
+# Three and a half blocks out: inside creative's reach, well outside pickup
+# range (measured: at 2.5 two of the spilled upgrades were picked up before the
+# reply listed them), so the spill stays on the ground for the reply to list.
+ctl command "execute in minecraft:the_end run tp @s 47.5 64 22.0" >/dev/null
 ctl wait 6
 creative=$(ctl break 47 64 18) || fail "cannot break the machine in creative: $creative"
 echo "  creative break drops: $(echo "$creative" | jq -c '.drops')"
@@ -3155,6 +3547,313 @@ ctl wait 4
 ctl command "gamemode creative" >/dev/null
 ctl wait 4
 
+echo "== the storage block's filter: only the items it names are stored =="
+# Slice 30. Upstream's StorageBlockBlockEntity saves a nine-slot filter container
+# plus its mode (`FilterWithFuzzyMode` `rf`, `fim`) and its StorageNetworkNode
+# applies them on insert (`StorageConfiguration.isAllowed`). The pin has no
+# filter widget, so the port keeps both as saved NBT (the detector's route) and
+# applies them to the block's own storage on insert.
+# Break the 64k block through the survival loot path first: `setblock` alone
+# leaves the port's per-position disk cache holding its 65,536 (measured on
+# slice 18), while `loot_drops` removes that cache entry.
+ctl command "gamemode survival"
+ctl give minecraft:diamond_pickaxe 1 >/dev/null
+ctl wait 4
+ctl select minecraft:diamond_pickaxe >/dev/null
+ctl command "execute in minecraft:the_end run tp @s 34.5 64 24.5" >/dev/null
+ctl wait 4
+ctl look-at block 34 64 22 south >/dev/null 2>&1 || true
+ctl wait 2
+ctl break 34 64 22 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s 34.5 64 22.5" >/dev/null
+ctl wait 25
+ctl command "clear @s" >/dev/null
+ctl command "gamemode creative" >/dev/null
+ctl command "execute in minecraft:the_end run kill @e[type=item]" >/dev/null
+ctl wait 6
+ctl command "execute in minecraft:the_end run setblock 34 64 22 refinedstorage:1k_storage_block"
+ctl wait 10
+charge_net
+[ "$(net_items 32 64 22)" = 0 ] || fail "a fresh 1k block is not empty: $(net_items 32 64 22)"
+# The filter is the block entity's saved compound, the shape the detector's
+# config uses. Allow mode with one diamond entry: gold is refused, diamond taken.
+ctl command "execute in minecraft:the_end run data merge block 34 64 22 {StorageFilter:[\"minecraft:diamond\"],StorageFilterMode:\"allow\"}" >/dev/null
+ctl wait 8
+charge_net
+expect_reply "refinedstorage info 34 64 22" "filter allow [minecraft:diamond]"
+ctl command "execute in minecraft:the_end run tp @s 35.5 64 23.5" >/dev/null
+ctl wait 4
+charge_net
+# The menu must really be open: a failed interact would make every deposit a
+# silent no-op (the first run's gold "refusal" was one, and the diamond
+# assertion caught it).
+open_menu 35 64 22 54
+charge_net
+deposit_grid_item minecraft:gold_ingot
+[ "$(net_items 32 64 22)" = 0 ] || fail "the allow filter accepted the gold ingot: $(net_items 32 64 22)"
+echo "  allow [diamond]: a gold ingot is refused, the network still totals 0"
+if [ "$SELFTEST" = storagefilter ]; then
+    echo "(selftest: must fail) the gold ingot was accepted by a storage block filtered to diamonds"
+    [ "$(net_items 32 64 22)" = 1 ] || fail "expected the old unfiltered answer (1 item), got $(net_items 32 64 22); the filter refused the gold"
+fi
+drain_grid_view
+deposit_grid_item minecraft:diamond
+[ "$(net_items 32 64 22)" = 1 ] || fail "the allow filter refused the diamond it names: $(net_items 32 64 22)"
+echo "  allow [diamond]: a diamond is accepted, the network totals 1"
+drain_grid_view
+# Block mode, same entry: the answers swap (upstream's default mode).
+ctl command "execute in minecraft:the_end run data merge block 34 64 22 {StorageFilterMode:\"block\"}" >/dev/null
+ctl wait 8
+charge_net
+expect_reply "refinedstorage info 34 64 22" "filter block [minecraft:diamond]"
+deposit_grid_item minecraft:diamond
+[ "$(net_items 32 64 22)" = 0 ] || fail "the block filter accepted the diamond it names: $(net_items 32 64 22)"
+drain_grid_view
+deposit_grid_item minecraft:gold_ingot
+[ "$(net_items 32 64 22)" = 1 ] || fail "the block filter refused the gold: $(net_items 32 64 22)"
+echo "  block [diamond]: the answers swap - the diamond is refused, the gold totals 1"
+drain_grid_view
+# An empty filter blocks nothing, whatever the mode.
+ctl command "execute in minecraft:the_end run data merge block 34 64 22 {StorageFilter:[]}" >/dev/null
+ctl wait 8
+charge_net
+expect_reply "refinedstorage info 34 64 22" "filter block []"
+deposit_grid_item minecraft:diamond
+[ "$(net_items 32 64 22)" = 1 ] || fail "the emptied filter refused the diamond: $(net_items 32 64 22)"
+echo "  filter []: the diamond is accepted, the network totals 1"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4
+
+echo "== the storage block's configuration: access mode, void excess, priority, fuzzy =="
+# Slice 33. Upstream's StorageBlockBlockEntity saves its
+# StorageConfigurationContainer fields am/ve/pri/epri and the filter's fm, and
+# its StorageNetworkNode applies them on insert/extract. The pin draws none of
+# the screen's side buttons, so /refinedstorage storage reads and writes the
+# same fields. Every setting is proved against its own default as the
+# differential.
+expect_reply "refinedstorage storage 34 64 22" "access insert_extract, void off, priority insert 0 extract 0, fuzzy off"
+open_menu 35 64 22 54
+charge_net
+# The network holds 1 diamond from the filter phase; the default mode takes a gold.
+deposit_grid_item minecraft:gold_ingot
+[ "$(net_items 32 64 22)" = 2 ] || fail "the default access mode refused the gold: $(net_items 32 64 22)"
+# Extract-only refuses the insert direction. The probe is an emerald because
+# nothing on this network names it: the refused stack in the view is then the
+# only emerald, so it is taken back without touching the network's contents.
+expect_reply "refinedstorage storage 34 64 22 access extract" "access extract"
+deposit_grid_item minecraft:emerald
+[ "$(net_items 32 64 22)" = 2 ] || fail "an extract-only storage took a deposit: $(net_items 32 64 22)"
+echo "  access extract: the deposit was refused, the network still totals 2"
+if [ "$SELFTEST" = storageaccess ]; then
+    echo "(selftest: must fail) the extract-only storage accepted the deposit"
+    [ "$(net_items 32 64 22)" = 3 ] || fail "expected the old accepting answer (3), got $(net_items 32 64 22); the access mode refused the deposit"
+fi
+take_view minecraft:emerald
+ctl command "clear @s minecraft:emerald" >/dev/null
+ctl wait 2
+# Insert-only refuses the extract direction; the same click is accepted under
+# extract mode, so the mode decides, not the click.
+expect_reply "refinedstorage storage 34 64 22 access insert" "access insert"
+view_slot=$(ctl screen | jq -r '[(.slots // [])[] | select(.slot >= 300 and .item == "minecraft:diamond")][0].slot // empty')
+[ -n "$view_slot" ] || fail "no diamond view slot under insert mode"
+ctl click-slot "$view_slot" shift
+ctl wait 8
+charge_net
+[ "$(net_items 32 64 22)" = 2 ] || fail "an insert-only storage gave items out: $(net_items 32 64 22)"
+echo "  access insert: the withdrawal was refused, the network still totals 2"
+expect_reply "refinedstorage storage 34 64 22 access extract" "access extract"
+view_slot=$(ctl screen | jq -r '[(.slots // [])[] | select(.slot >= 300 and .item == "minecraft:diamond")][0].slot // empty')
+[ -n "$view_slot" ] || fail "no diamond view slot under extract mode"
+ctl click-slot "$view_slot" shift
+ctl wait 8
+charge_net
+[ "$(net_items 32 64 22)" = 1 ] || fail "an extract-only storage refused a withdrawal: $(net_items 32 64 22)"
+echo "  access extract: the withdrawal went out, the network totals 1"
+# The same emerald deposit now lands: insert-only allows the insert direction.
+expect_reply "refinedstorage storage 34 64 22 access insert" "access insert"
+deposit_grid_item minecraft:emerald
+[ "$(net_items 32 64 22)" = 2 ] || fail "an insert-only storage refused a deposit: $(net_items 32 64 22)"
+echo "  access insert: the same deposit landed, the network totals 2"
+expect_reply "refinedstorage storage 34 64 22 access insert_extract" "access insert_extract"
+# Break the block through the survival loot path (setblock alone leaves the
+# disk cache holding its contents, measured on slice 17) and place a seeded
+# 1k block: 1,024 diamonds in its component, so the block is full.
+ctl close >/dev/null 2>&1 || true
+ctl command "gamemode survival"
+ctl give minecraft:diamond_pickaxe 1 >/dev/null
+ctl wait 4
+ctl select minecraft:diamond_pickaxe >/dev/null
+ctl command "execute in minecraft:the_end run tp @s 34.5 64 24.5" >/dev/null
+ctl wait 4
+ctl look-at block 34 64 22 south >/dev/null 2>&1 || true
+ctl wait 2
+ctl break 34 64 22 >/dev/null
+ctl command "execute in minecraft:the_end run tp @s 34.5 64 22.5" >/dev/null
+ctl wait 25
+ctl command "clear @s" >/dev/null
+ctl command "gamemode creative" >/dev/null
+ctl command "execute in minecraft:the_end run kill @e[type=item]" >/dev/null
+ctl wait 6
+charge_net
+# hotbar.0 exactly: `give` can land the block in the main inventory, where
+# `place --item` (which selects a hotbar item) cannot reach it.
+ctl command "item replace entity @s hotbar.0 with refinedstorage:1k_storage_block[refinedstorage:storage={capacity:1024,stacks:[{id:\"minecraft:diamond\",count:1024}]}] 1"
+ctl wait 4
+ctl command "gamemode survival"
+ctl command "execute in minecraft:the_end run tp @s 34.5 64 24.5"
+ctl wait 4
+ctl look-at block 34 64 22 south >/dev/null 2>&1 || true
+ctl wait 2
+placed=0
+for _ in 1 2 3; do
+    if ctl place 34 64 22 --item refinedstorage:1k_storage_block >/dev/null 2>&1; then
+        placed=1
+        break
+    fi
+    ctl close >/dev/null 2>&1 || true
+    ctl wait 3
+done
+[ "$placed" = 1 ] || fail "cannot place the seeded 1k block: $(ctl screen | jq -c '{screen}')"
+ctl wait 10
+ctl command "gamemode creative"
+charge_net
+expect_reply "refinedstorage info 34 64 22" "1024/1024 items"
+ctl command "execute in minecraft:the_end run data merge block 34 64 22 {StorageFilter:[\"minecraft:diamond\",\"minecraft:emerald\"],StorageFilterMode:\"allow\"}"
+ctl wait 8
+charge_net
+open_menu 35 64 22 54
+charge_net
+# A full block without void excess refuses the allowed emerald (the only one in
+# the network), and a view click takes it back.
+deposit_grid_item minecraft:emerald
+[ "$(net_items 32 64 22)" = 1024 ] || fail "a full storage block without void excess changed its total: $(net_items 32 64 22)"
+take_view minecraft:emerald
+[ "$(count_of minecraft:emerald)" = 1 ] || fail "the refused emerald did not come back: $(count_of minecraft:emerald)"
+expect_reply "refinedstorage storage 34 64 22 void on" "void on"
+deposit_grid_item minecraft:emerald
+[ "$(net_items 32 64 22)" = 1024 ] || fail "a voiding storage block changed its total: $(net_items 32 64 22)"
+[ "$(count_of minecraft:emerald)" = 0 ] || fail "the voided emerald is still in the inventory: $(count_of minecraft:emerald)"
+[ "$(view_item_count minecraft:emerald)" = 0 ] || fail "the voided emerald is still in the view: $(view_item_count minecraft:emerald)"
+echo "  void on: the excess emerald was destroyed, the total stayed 1024"
+if [ "$SELFTEST" = storagevoid ]; then
+    echo "(selftest: must fail) the full storage block kept the excess emerald"
+    [ "$(view_item_count minecraft:emerald)" = 1 ] || fail "expected the old keeping answer (1 emerald in the view), got $(view_item_count minecraft:emerald); void excess destroyed it"
+fi
+# Differential: upstream voids only under an ALLOW filter; the same full block
+# with a BLOCK filter refuses the emerald instead of destroying it.
+ctl command "execute in minecraft:the_end run data merge block 34 64 22 {StorageFilterMode:\"block\",StorageFilter:[\"minecraft:gold\"]}"
+ctl wait 8
+charge_net
+deposit_grid_item minecraft:emerald
+[ "$(net_items 32 64 22)" = 1024 ] || fail "the full block filter changed its total: $(net_items 32 64 22)"
+take_view minecraft:emerald
+[ "$(count_of minecraft:emerald)" = 1 ] || fail "a block filter voided the emerald: $(count_of minecraft:emerald)"
+echo "  void on, filter block [gold]: the emerald was refused, not voided"
+ctl command "clear @s minecraft:emerald" >/dev/null
+# The priorities: two storage blocks on one network, in the arena's far corner
+# (x 50..56) so no earlier phase's network touches this chain. The higher insert
+# priority fills first; the higher extract priority empties first.
+ctl close >/dev/null 2>&1 || true
+ctl wait 4
+net minecraft:the_end 50 64 23
+ctl command "execute in minecraft:the_end run setblock 50 64 23 refinedstorage:controller"
+ctl command "execute in minecraft:the_end run setblock 51 64 23 refinedstorage:cable"
+ctl command "execute in minecraft:the_end run setblock 52 64 23 refinedstorage:1k_storage_block"
+ctl command "execute in minecraft:the_end run setblock 53 64 23 refinedstorage:cable"
+ctl command "execute in minecraft:the_end run setblock 54 64 23 refinedstorage:1k_storage_block"
+ctl command "execute in minecraft:the_end run setblock 55 64 23 refinedstorage:cable"
+ctl command "execute in minecraft:the_end run setblock 56 64 23 refinedstorage:grid"
+ctl wait 12
+charge_net
+ctl command "execute in minecraft:the_end run tp @s 55.5 64 24.5"
+ctl wait 4
+# The chain is alone: a merge with an earlier network would change this line
+# (and the energy the view needs).
+expect_reply "refinedstorage info 56 64 23" "1 controller, 0 drive, 1 grid, 2 storage block"
+expect_reply "refinedstorage storage 52 64 23 priority 5 0" "priority insert 5 extract 0"
+expect_reply "refinedstorage storage 54 64 23 priority 0 0" "priority insert 0 extract 0"
+open_menu 56 64 23 54
+charge_net
+deposit_grid_item minecraft:emerald
+expect_reply "refinedstorage info 52 64 23" "1/1024 items"
+expect_reply "refinedstorage info 54 64 23" "0/1024 items"
+echo "  insert priority: the emerald landed in the higher-priority block"
+expect_reply "refinedstorage storage 52 64 23 priority 0 0" "priority insert 0 extract 0"
+expect_reply "refinedstorage storage 54 64 23 priority 10 10" "priority insert 10 extract 10"
+ctl command "clear @s minecraft:emerald" >/dev/null
+deposit_grid_item minecraft:emerald
+expect_reply "refinedstorage info 52 64 23" "1/1024 items"
+expect_reply "refinedstorage info 54 64 23" "1/1024 items"
+echo "  insert priority: the second deposit went to the block that now ranks first"
+expect_reply "refinedstorage storage 52 64 23 priority 0 10" "priority insert 0 extract 10"
+expect_reply "refinedstorage storage 54 64 23 priority 10 0" "priority insert 10 extract 0"
+# A right click takes one (half of two, rounded down) and the higher extract
+# priority block loses its emerald first. The view empties while the network
+# cannot pay its grid, so charge and retry the read.
+view_slot=""
+for _ in 1 2 3 4 5 6; do
+    charge_net
+    view_slot=$(ctl screen | jq -r '[(.slots // [])[] | select(.slot >= 300 and .item == "minecraft:emerald")][0].slot // empty')
+    [ -n "$view_slot" ] && break
+    ctl wait 5
+done
+[ -n "$view_slot" ] || fail "no emerald view slot: $(ctl screen | jq -c '[.slots[]? | select(.slot >= 300 and .item != null)]')"
+ctl click-slot "$view_slot" right
+ctl wait 8
+charge_net
+ctl click-slot "$(empty_inv_slot)"
+ctl wait 4
+expect_reply "refinedstorage info 52 64 23" "0/1024 items"
+expect_reply "refinedstorage info 54 64 23" "1/1024 items"
+echo "  extract priority: the withdrawal emptied the higher-priority block first"
+if [ "$SELFTEST" = storagepriority ]; then
+    echo "(selftest: must fail) the lower extract priority block emptied first"
+    expect_reply "refinedstorage info 52 64 23" "1/1024 items"
+fi
+# Fuzzy mode: a bare filter entry names the default resource exactly and every
+# component of the item fuzzily. The first block blocks the sword too, so a
+# refusal is a refusal by the whole network, not a spill into the next block.
+ctl command "execute in minecraft:the_end run data merge block 52 64 23 {StorageFilter:[\"minecraft:diamond_sword\"],StorageFilterMode:\"block\"}"
+ctl command "execute in minecraft:the_end run data merge block 54 64 23 {StorageFilter:[\"minecraft:diamond_sword\"],StorageFilterMode:\"allow\"}"
+ctl wait 8
+charge_net
+ctl command "give @s minecraft:diamond_sword[minecraft:damage=5] 1"
+ctl wait 4
+slot=$(inv_slot minecraft:diamond_sword)
+[ -n "$slot" ] || fail "the damaged sword was not given: $(ctl inventory | jq -c '[.hotbar[],.main[]]|map(select(.item!=null))')"
+ctl click-slot "$slot" shift
+ctl wait 8
+charge_net
+expect_reply "refinedstorage info 54 64 23" "1/1024 items"
+echo "  fuzzy off: the damaged sword was refused"
+if [ "$SELFTEST" = storagefuzzy ]; then
+    echo "(selftest: must fail) the exact filter accepted the damaged sword"
+    expect_reply "refinedstorage info 54 64 23" "2/1024 items"
+fi
+take_view minecraft:diamond_sword
+ctl command "clear @s minecraft:diamond_sword" >/dev/null
+# The plain sword is the exact match and is accepted: the differential.
+deposit_grid_item minecraft:diamond_sword
+expect_reply "refinedstorage info 54 64 23" "2/1024 items"
+echo "  fuzzy off: the plain sword was accepted"
+# Take it out again so the next refusal's stack is the only sword in the view.
+view_slot=$(ctl screen | jq -r '[(.slots // [])[] | select(.slot >= 300 and .item == "minecraft:diamond_sword")][0].slot // empty')
+[ -n "$view_slot" ] || fail "no sword view slot to take back"
+ctl click-slot "$view_slot" shift
+ctl wait 4
+ctl command "clear @s minecraft:diamond_sword" >/dev/null
+expect_reply "refinedstorage storage 54 64 23 fuzzy on" "fuzzy on"
+ctl command "give @s minecraft:diamond_sword[minecraft:damage=5] 1"
+ctl wait 4
+slot=$(inv_slot minecraft:diamond_sword)
+[ -n "$slot" ] || fail "the damaged sword was not re-given"
+ctl click-slot "$slot" shift
+ctl wait 8
+charge_net
+expect_reply "refinedstorage info 54 64 23" "2/1024 items"
+echo "  fuzzy on: the same damaged sword was accepted"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4
 echo "== the disk keeps its contents across a relaunch =="
 net minecraft:the_end 40 64 0
 ctl command "execute in minecraft:the_end run tp @s 42.5 64 2.5"
@@ -3333,7 +4032,7 @@ ctl give minecraft:stick 1 >/dev/null
 ctl wait 4
 ctl select minecraft:stick >/dev/null
 ctl wait 2
-expect_reply "refinedstorage charge 1000" "not a wireless grid"
+expect_reply "refinedstorage charge 1000" "not a grid"
 stick=$(ctl inventory | jq -c '.held')
 echo "  the hand after charging a stick: $stick"
 [ "$(echo "$stick" | jq -r '.item')" = "minecraft:stick" ] \
@@ -3571,5 +4270,816 @@ ctl close
 ctl wait 4
 echo "  the operator's relay toggle and search clear work after the guest leg"
 
-echo "PASS: the wireless transmitter joined its network through the facing side only (offline facing away, active facing the cable), /refinedstorage info named it and its range 16 blocks, a use 2.5 blocks away and one exactly 16 blocks away were accepted, 17 blocks away was refused naming the distance, an offline transmitter refused and a position without one answered so, a use from the End against the overworld transmitter was refused as a different dimension while the same command under execute in was accepted, the item placed against the clicked face and the block dropped itself, every carried recipe crafts in game with its declared output and count (41 now, each with its wrong-ingredient control), the machine casing places, reads back and drops itself, the wireless grid is unbound until it is used on a transmitter and then names it (dimension and position in its own component), a use inside the range opens the network's 9x6 view with 54 slots, a shift-click in the player inventory deposits 5 diamonds on the network and a shift-click on the view withdraws them back, 17 blocks out is refused naming the distance while 16 blocks out opens the view, the same item and binding is refused as a different dimension from the overworld and accepted in the End, the refinedstorage:wireless advancement is not granted by a transmitter alone and is granted by the grid and a transmitter together, two networks in one dimension each listed their own 3 gold while the other network held 3 too, two grids on one network never offered the same items twice, the cable follows its neighbours and the grid is active with a controller, the disk went into the drive and the grid listed what was deposited through its menu, the search filtered it, a shift-click withdrew the diamonds, breaking the controller took the network offline and putting it back restored the disk's gold, a network without a drive listed nothing, a stick did not enter the drive, a vanilla barrel is not a network block, a range upgrade in the transmitter's own upgrade slot raised its range to 24 blocks so the same 17.0-block use was accepted and the wireless grid opened its view naming 24 blocks, the transmitter's four-slot menu showed the upgrade and refused a diamond, a creative range upgrade gave unlimited range (70.5 blocks out accepted, another dimension still refused), the importer turned on its network moved 3 items in 20 ticks without an upgrade and emptied its source in one pass with a stack upgrade (64 in 20 ticks), four speed upgrades made the same 20 ticks move a stack and /refinedstorage info named the upgrade counts and the work interval (9 ticks down to 1), its filter blocked the resource it names while an empty filter imported everything, the exporter moved exactly the 4 gold its filter names into the chest it faces and an exporter with no filter moved nothing, a machine menu showed its 13 slots and its upgrade row refused a diamond, both machine items were given and read back, both machine blocks dropped themselves, the wireless grid's own 1,000 FE buffer fell by exactly 5 on the open, 5 on a deposit and 5 on a withdrawal with no drift over ticks, and at 0 item FE the same deposit was refused for the item's energy while the network stayed online and still printed its own energy line, a survival break of the importer carried its four speed upgrades, its stack upgrade and its dirt filter entry on the item with none of them spilled beside it and the re-placed machine listed every slot where it was, a broken transmitter's four range upgrades travelled the same way, a 4k disk cut a saved 5,000-item component to its own 4,096 and refused the 4,097th item deposited through the grid while its total stayed 4,096 over a 20-tick window, a 16k disk held 16,384 and a 64k disk 65,536, the creative disk took the same 1-item deposit the full 64k disk refused and kept ingesting past 65,536 with its readout saying unlimited, a 4k disk holding 4,096 cobblestone and a 16k storage part made a 16k disk in a crafting table with the 4k disk's contents and the destination's 16,384-item room, the 4k disk was consumed and its own 4k part came back in the cell it left, the crafted disk read 4096/16384 items in the drive and the network totalled 4,096, and the 1k disk's 3 gold and a 4k disk's 4,096 items both kept their contents across a relaunch, placing one of a stack of two payload importers left one item in the hand still carrying its own payload and each placement made a machine with all six slots where they were, a creative break spilled all five slot items on the ground, dropped no machine item and left no importer behind, and /refinedstorage charge and /refinedstorage energy were refused for a level-0 LAN guest that ran the mod's own level-0 info command first, without moving either buffer, while the owner's charge worked and a stick was refused as not a wireless grid with no energy component written, an external storage facing a chest with 8 stones made a grid list them next to an empty disk, a 5-gold deposit through the grid landed in that chest and a withdrawal took it back out, and removing the block or its faced chest dropped exactly the chest's remaining stock from the network while a fresh chest restored all 8, an interface with a diamond in its filter moved the five diamonds from the disk into its nine-slot buffer in one work tick and a hopper beneath the interface listed all five through the ITEMS capability, an unconfigured interface moved nothing, breaking the interface stopped the transfer while a freshly seeded disk kept its five, and re-placing it without a filter still moved nothing, a relay bridging two networks in one block passed the input disk's 8 items to the output network while the output disk stayed empty, a withdrawal through the output grid took the 3 gold from the input disk and a deposit returned them there, turning pass-storage off or breaking the relay made the output network total 0 while the input kept its 8, an unconfigured detector read powered=false, one configured ABOVE 4 over five diamonds read powered=true and its parsed info line named minecraft:diamond 4 above network 5 powered 2 FE/tick, raising it to ABOVE 10 made it powered=false and EQUAL 5 powered while UNDER 5 did not, an unconfigured storage monitor read none 0, one configured for gold read its parsed 3 on the network at 4 FE/tick through the repaired /refinedstorage monitor command, that command's insert 5 parsed inserted 5 minecraft:gold_ingot and raised the readout to 8, extract took all 8 back to 0, and extract one took exactly one of a fresh two, and the review fix: a level-0 LAN guest ran the bare monitor and relay readouts but monitor extract, monitor insert, a relay toggle and a grid search clear were refused for it with the network total, the monitor readout, the relay property, the grid view and its own gold unchanged, while the operator relay toggle and search clear worked"
+echo "== the portable grid: its disk is its whole storage, as an item and as a block =="
+# Slice 26, from the notes-tail Next slice (the portable grid family). The
+# artefact's portable grid is a standalone grid, not a network-bound one: the
+# disk in its one slot is its storage, its own 1,000 FE buffer pays 5 per open,
+# insert and extract, and the same 9x6 view opens from the item and from the
+# in-world block. The menu's first slot is the disk; the view is the other 53.
+# A placement that asks again: a right click is a press/release pair, and on a
+# loaded box one occasionally reaches the server without placing (the same
+# absorbed-failure retry open_menu uses). The block-state assertion is the
+# proof, never the retry.
+place_until() { # place_until X Y Z BLOCK place-args...
+    local x=$1 y=$2 z=$3 want=$4 tries
+    shift 4
+    for tries in 1 2 3; do
+        ctl place "$x" "$y" "$z" "$@" >/dev/null 2>&1 || true
+        ctl wait 4
+        case "$(block "$x" "$y" "$z")" in
+            *"$want"*) return 0 ;;
+        esac
+    done
+    return 1
+}
+pview() { ctl screen | jq -c '[.slots[] | select(.slot >= 301 and .item != null)]'; }
+pdisk() { ctl screen | jq -c '[.slots[] | select(.slot == 300 and .item != null)][0] // empty'; }
+expect_pview() { # expect_pview JSON
+    local got want
+    got=$(pview | jq -S -c .)
+    want=$(jq -S -c . <<<"$1")
+    [ "$got" = "$want" ] || fail "the portable grid's view is $got, expected $want"
+    echo "  portable view: $got"
+}
+portable_energy() { grid_energy | cut -d' ' -f1; }
+block_energy() { # block_energy X Y Z -> the portable block's stored FE
+    reply "refinedstorage info $1 $2 $3" \
+        | grep -m1 'Portable grid at' \
+        | sed -n 's/.*energy \([0-9]*\)\/[0-9]* FE.*/\1/p'
+}
+ctl command "gamemode creative" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command "execute in minecraft:the_end run kill @e[type=item]" >/dev/null 2>&1 || true
+ctl command "execute in minecraft:the_end run fill 32 64 23 56 74 23 minecraft:air" >/dev/null
+# The row north of the spot still holds an earlier phase's network (z=22): its
+# blocks sit in every aiming ray, so they are cleared with it.
+ctl command "execute in minecraft:the_end run fill 38 64 22 42 66 22 minecraft:air" >/dev/null
+ctl command "execute in minecraft:the_end run tp @s 40.5 64 21.5" >/dev/null
+ctl wait 10
+ctl give refinedstorage:portable_grid 1 >/dev/null
+ctl give refinedstorage:1k_storage_disk 1 >/dev/null
+ctl give minecraft:gold_ingot 3 >/dev/null
+ctl give minecraft:diamond 1 >/dev/null
+ctl wait 5
+# The portable_storage advancement: an inventory_changed criterion on the item.
+ctl save
+ctl wait 10
+portable_adv=$(adv_file)
+[ -n "$portable_adv" ] || fail "no player advancements file under $SCRATCH/saves"
+echo "  advancement after the give: $(jq -c '.["refinedstorage:portable_storage"] // "absent"' "$portable_adv")"
+jq -e '.["refinedstorage:portable_storage"].done == true' "$portable_adv" >/dev/null \
+    || fail "the portable grid item did not grant refinedstorage:portable_storage: $(jq -c '.["refinedstorage:portable_storage"] // "absent"' "$portable_adv")"
+ctl select refinedstorage:portable_grid >/dev/null
+ctl wait 3
+use_held
+ctl wait 10
+ctl screen | jq -e '.screen == "container"' >/dev/null \
+    || fail "the portable grid did not open a container menu: $(ctl screen | jq -c '{screen,slots:((.slots // [])|length)}')"
+ctl screen | jq -e '[.slots[] | select(.slot >= 300)] | length == 54' >/dev/null \
+    || fail "the portable grid's menu does not have 54 container slots: $(ctl screen | jq -c '[.slots[] | select(.slot >= 300)] | length')"
+[ -z "$(pdisk)" ] || fail "a fresh portable grid shows a disk: $(pdisk)"
+expect_pview '[]'
+# The disk goes in from the inventory into slot 300; the view is the disk's.
+disk_inv=$(inv_slot refinedstorage:1k_storage_disk)
+[ -n "$disk_inv" ] || fail "no storage disk in the portable grid's player inventory"
+ctl click-slot "$disk_inv"
+ctl wait 4
+ctl click-slot 300
+ctl wait 8
+case "$(pdisk)" in
+    *refinedstorage:1k_storage_disk*) echo "  the disk in slot 300: $(pdisk)" ;;
+    *) fail "the disk did not go into the portable grid's slot: $(pdisk)" ;;
+esac
+expect_pview '[]'
+# 3 gold deposited through the view: the open and the insert each cost 5 FE.
+gold_inv=$(inv_slot minecraft:gold_ingot)
+[ -n "$gold_inv" ] || fail "no gold in the inventory"
+ctl click-slot "$gold_inv" shift
+ctl wait 8
+expect_pview '[{"slot":301,"item":"minecraft:gold_ingot","count":3}]'
+[ "$(count_of minecraft:gold_ingot)" = 0 ] || fail "the deposited gold is still in the inventory"
+[ "$(portable_energy)" = 990 ] \
+    || fail "the open and the deposit cost 10 FE, the buffer reads $(portable_energy)"
+# The withdrawal returns it to the inventory and costs 5 more.
+ctl click-slot 301 shift
+ctl wait 8
+expect_pview '[]'
+[ "$(count_of minecraft:gold_ingot)" = 3 ] || fail "the withdrawn gold is not in the inventory"
+[ "$(portable_energy)" = 985 ] \
+    || fail "the withdrawal cost 5 FE, the buffer reads $(portable_energy)"
+# A diamond deposit stays; at 0 FE the same deposit is refused and moves nothing.
+ctl click-slot "$(inv_slot minecraft:diamond)" shift
+ctl wait 8
+expect_pview '[{"slot":301,"item":"minecraft:diamond","count":1}]'
+shot portable-item-menu
+charge_grid 0
+ctl click-slot "$(inv_slot minecraft:gold_ingot)" shift
+ctl wait 8
+# At 0 FE the grid is dark (upstream's isGridActive false): the view lists
+# nothing, but the disk still shows and still holds its diamond.
+expect_pview '[]'
+[ "$(count_of minecraft:gold_ingot)" = 3 ] || fail "a deposit refused for energy moved the gold"
+[ "$(portable_energy)" = 0 ] || fail "the buffer reads $(portable_energy) after charge 0"
+charge_grid 1000
+ctl wait 4
+expect_pview '[{"slot":301,"item":"minecraft:diamond","count":1}]'
+# A closed and re-opened grid keeps its disk; at 0 FE the open is refused.
+charge_grid 0
+ctl close
+ctl wait 4
+use_held_raw
+ctl wait 8
+ctl screen | jq -e '.screen != "container"' >/dev/null \
+    || fail "a 0-FE portable grid opened a menu: $(ctl screen | jq -c '{screen}')"
+charge_grid 1000
+use_held_raw
+ctl wait 8
+ctl screen | jq -e '.screen == "container"' >/dev/null || fail "the charged portable grid did not open"
+expect_pview '[{"slot":301,"item":"minecraft:diamond","count":1}]'
+before_place=$(portable_energy)
+# The block form: sneak-place the same item, whose disk and charge travel with it.
+ctl close
+ctl wait 4
+place_until 40 64 23 refinedstorage:portable_grid --sneak --item refinedstorage:portable_grid || fail "cannot place the portable grid"
+ctl close >/dev/null 2>&1 || true
+ctl wait 8
+expect_state 40 64 23 'refinedstorage:portable_grid'
+ctl interact 40 64 23
+ctl wait 8
+ctl screen | jq -e '.screen == "container"' >/dev/null \
+    || fail "the portable grid block did not open a container menu: $(ctl screen | jq -c '{screen,slots:((.slots // [])|length)}')"
+# Diagnostics (kept in the log; the assertions below are unchanged).
+echo "  block screen: $(ctl screen | jq -c '{screen,title:(.title // .name),container:([.slots[] | select(.slot >= 300)] | length)}')"
+echo "  block menu: $(ctl menu 2>&1 | head -c 300)"
+echo "  block disk slot: $(pdisk)"
+echo "  block data: $(reply "data get block 40 64 23" | grep -m1 'PortableDisk\|has the following' || true)"
+echo "  held item data: $(reply "data get entity @s SelectedItem" | grep -m1 'portable_disk\|energy' || true)"
+echo "  block info: $(reply "refinedstorage info 40 64 23" | grep -m1 'Portable grid' || true)"
+expect_pview '[{"slot":301,"item":"minecraft:diamond","count":1}]'
+[ "$(block_energy 40 64 23)" = "$((before_place - 5))" ] \
+    || fail "the block's open cost 5 FE from the charge the item carried: $before_place -> $(block_energy 40 64 23)"
+expect_reply "refinedstorage info 40 64 23" "Portable grid at 40,64,23: 1 disk, 1 items in 1 resources"
+# The anti-duplication round: a creative placement keeps the item, so the
+# payload must be off it - the same item placed again makes an empty grid.
+ctl close
+ctl wait 4
+ctl break 40 64 23 >/dev/null || fail "cannot break the portable grid in creative"
+ctl wait 6
+charge_grid 1000
+place_until 40 64 23 refinedstorage:portable_grid --sneak --item refinedstorage:portable_grid \
+    || fail "cannot place the stripped portable grid"
+ctl close >/dev/null 2>&1 || true
+ctl wait 8
+ctl interact 40 64 23
+ctl wait 8
+[ -z "$(pdisk)" ] || fail "the same item restored a disk a second time: $(pdisk)"
+expect_pview '[]'
+ctl close
+ctl wait 4
+# A survival break hands the disk to the drop, and a re-place restores it.
+ctl command "clear @s refinedstorage:portable_grid" >/dev/null
+ctl command "clear @s minecraft:gold_ingot" >/dev/null
+ctl give refinedstorage:1k_storage_disk 1 >/dev/null
+ctl give minecraft:gold_ingot 1 >/dev/null
+ctl wait 4
+ctl interact 40 64 23
+ctl wait 8
+ctl click-slot "$(inv_slot refinedstorage:1k_storage_disk)"
+ctl wait 4
+ctl click-slot 300
+ctl wait 6
+ctl click-slot "$(inv_slot minecraft:gold_ingot)" shift
+ctl wait 8
+expect_pview '[{"slot":301,"item":"minecraft:gold_ingot","count":1}]'
+ctl close
+ctl wait 4
+ctl command "gamemode survival" >/dev/null
+ctl give minecraft:diamond_pickaxe 1 >/dev/null
+ctl wait 4
+ctl select minecraft:diamond_pickaxe >/dev/null
+ctl command "execute in minecraft:the_end run tp @s 40.5 64 22.5" >/dev/null
+ctl wait 6
+ctl look-at block 40 64 23 up >/dev/null 2>&1 || true
+ctl wait 2
+broken=$(ctl break 40 64 23) || fail "cannot break the portable grid: $broken"
+echo "  portable grid drops: $(echo "$broken" | jq -c '.drops')"
+[ "$(echo "$broken" | jq -r '.drops["refinedstorage:portable_grid"] // 0')" -ge 1 ] \
+    || fail "the portable grid did not drop itself: $(echo "$broken" | jq -c '.drops')"
+[ "$(echo "$broken" | jq -r '.drops["refinedstorage:1k_storage_disk"] // 0')" = 0 ] \
+    || fail "the disk spilled as well as travelling on the item: $(echo "$broken" | jq -c '.drops')"
+ctl command "execute in minecraft:the_end run tp @s 40.5 64 23.5" >/dev/null
+ctl wait 20
+[ "$(count_of refinedstorage:portable_grid)" = 1 ] \
+    || fail "the portable grid item was not picked up: $(ctl inventory | jq -c '.hotbar')"
+ctl command "execute in minecraft:the_end run tp @s 40.5 64 21.5" >/dev/null
+ctl wait 4
+place_until 40 64 23 refinedstorage:portable_grid --sneak --item refinedstorage:portable_grid \
+    || fail "cannot place the portable grid back at 40 64 23"
+ctl close >/dev/null 2>&1 || true
+ctl wait 8
+ctl interact 40 64 23
+ctl wait 8
+if [ "$SELFTEST" = portable ]; then
+    echo "(selftest: must fail) the re-placed portable grid came back empty"
+    [ "$(pview)" = '[]' ] \
+        || fail "the portable grid carried its disk back ($(pview)); the empty drop it used to have is gone"
+fi
+expect_pview '[{"slot":301,"item":"minecraft:gold_ingot","count":1}]'
+shot portable-block-menu
+ctl close
+ctl wait 4
+echo "  the portable grid: item view, block view, disk and charge carried, no second restore"
+
+# Slice 27, from the notes-tail Next slice (the crafting grid). A network grid
+# whose menu carries a 3x3 matrix and a result slot beside the view: taking the
+# result consumes one item per matrix cell, from the cell itself or from the
+# network when the cell holds exactly one and the network has it.
+echo "== the crafting grid: matrix, result, network view =="
+net minecraft:the_end 38 64 23
+# The network drains 28 FE/tick (a drive, its disk, the crafting grid), so
+# every read that depends on a tick (the drive's cache, the grid's view) is
+# preceded by a top-up, as the other phases do.
+renet() { charge minecraft:the_end 38 64 23; }
+ctl command "execute in minecraft:the_end run fill 32 64 23 56 74 23 minecraft:air" >/dev/null
+ctl command "execute in minecraft:the_end run tp @s 40.5 64 21.5" >/dev/null
+ctl wait 10
+ctl command "execute in minecraft:the_end run setblock 38 64 23 refinedstorage:controller" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 39 64 23 refinedstorage:cable" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 40 64 23 refinedstorage:disk_drive" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 41 64 23 refinedstorage:crafting_grid" >/dev/null
+ctl wait 12
+renet
+expect_state 41 64 23 'active=true'
+# The network's stock: a 1k disk with 2 strings, 1 slime ball and 1 diamond.
+ctl command "gamemode creative" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command "data merge block 40 64 23 {Items:[{Slot:0b,id:\"refinedstorage:1k_storage_disk\",count:1,components:{\"refinedstorage:storage\":{capacity:1024,stacks:[{id:\"minecraft:string\",count:2},{id:\"minecraft:slime_ball\",count:1},{id:\"minecraft:diamond\",count:1}]}}}]}" >/dev/null
+ctl wait 8
+renet
+before=$(net_items 38 64 23)
+[ "$before" = 4 ] || fail "the crafting network holds $before items, expected 4"
+echo "  network before the craft: $before items"
+ctl give minecraft:string 2 >/dev/null
+ctl give minecraft:slime_ball 1 >/dev/null
+ctl wait 4
+open_menu 41 64 23 54
+ctl screen | jq -e '[.slots[] | select(.slot >= 300 and .slot <= 309 and .item != null)] | length == 0' >/dev/null \
+    || fail "a fresh crafting grid shows items in its matrix or result: $(ctl screen | jq -c '[.slots[] | select(.slot >= 300 and .slot <= 309)]')"
+# The recipe is processor_binding ("   /SLS/   "): 2 strings and 1 slime ball.
+ctl click-slot "$(inv_slot minecraft:string)"
+ctl wait 2
+ctl click-slot 303 right
+ctl wait 2
+ctl click-slot 305 right
+ctl wait 2
+ctl click-slot "$(inv_slot minecraft:slime_ball)"
+ctl wait 2
+ctl click-slot 304 right
+ctl wait 6
+renet
+echo "  matrix: $(ctl screen | jq -c '[.slots[] | select(.slot >= 300 and .slot <= 308) | {cell: (.slot - 300), item, count}]')"
+result=$(ctl screen | jq -c '[.slots[] | select(.slot == 309)][0] // empty')
+echo "  result: $result"
+case "$result" in
+    *refinedstorage:processor_binding*) ;;
+    *) fail "the crafting grid's result is $result, expected refinedstorage:processor_binding" ;;
+esac
+[ "$(jq -r '.count' <<<"$result")" = 8 ] || fail "the result is not 8 bindings: $result"
+expect_reply "refinedstorage info 41 64 23" "Crafting grid at 41,64,23: 3 matrix items, result refinedstorage:processor_binding x8"
+# Take it with a plain click: the result rides the cursor, the network pays the
+# three ingredients (each matrix cell holds exactly one and the network has it).
+renet
+ctl click-slot 309
+ctl wait 4
+ctl click-slot "$(empty_inv_slot)"
+ctl wait 6
+[ "$(count_of refinedstorage:processor_binding)" = 8 ] \
+    || fail "the crafted bindings are not in the inventory: $(count_of refinedstorage:processor_binding) of 8"
+renet
+after=$(net_items 38 64 23)
+echo "  network after the craft: $after items"
+[ "$after" = 1 ] || fail "the network holds $after items after one craft, expected 1 (4 - 3 ingredients)"
+# Upstream keeps the matrix cells as the recipe's template when the network pays.
+ctl screen | jq -e '[.slots[] | select(.slot == 303 or .slot == 304 or .slot == 305) | select(.item != null)] | length == 3' >/dev/null \
+    || fail "the matrix lost its template cells after the network-paid craft: $(ctl screen | jq -c '[.slots[] | select(.slot >= 300 and .slot <= 308)]')"
+if [ "$SELFTEST" = craftinggrid ]; then
+    echo "(selftest: must fail) the crafting grid left the network total at $before"
+    [ "$after" = "$before" ] \
+        || fail "the crafting grid took $((before - after)) ingredient(s) from the network (total $before -> $after); the old empty-matrix answer is gone"
+fi
+# A shift-click crafts again: the network has no string left, so the cells pay.
+renet
+ctl click-slot 309 shift
+ctl wait 6
+[ "$(count_of refinedstorage:processor_binding)" = 16 ] \
+    || fail "the matrix-paid craft did not deliver 8 more bindings: $(count_of refinedstorage:processor_binding) of 16"
+renet
+[ "$(net_items 38 64 23)" = 1 ] || fail "the matrix-paid craft touched the network: $(net_items 38 64 23) items"
+ctl screen | jq -e '[.slots[] | select(.slot >= 300 and .slot <= 308 and .item != null)] | length == 0' >/dev/null \
+    || fail "the matrix still holds items after the matrix-paid craft: $(ctl screen | jq -c '[.slots[] | select(.slot >= 300 and .slot <= 308)]')"
+# The view still deposits: the diamond is entry 0, 3 gold make the network 4.
+renet
+ctl screen | jq -e '[.slots[] | select(.slot >= 310 and .item != null)][0].item == "minecraft:diamond"' >/dev/null \
+    || fail "the crafting grid's view does not list the network's diamond: $(ctl screen | jq -c '[.slots[] | select(.slot >= 310)]')"
+ctl give minecraft:gold_ingot 3 >/dev/null
+ctl wait 4
+ctl click-slot "$(inv_slot minecraft:gold_ingot)" shift
+ctl wait 6
+renet
+[ "$(net_items 38 64 23)" = 4 ] || fail "a deposit through the crafting grid's view left the network at $(net_items 38 64 23), expected 4"
+# A wrong ingredient leaves the result empty (differential).
+ctl give minecraft:stick 1 >/dev/null
+ctl wait 4
+ctl click-slot "$(inv_slot minecraft:stick)"
+ctl wait 2
+ctl click-slot 300 right
+ctl wait 4
+renet
+ctl screen | jq -e '[.slots[] | select(.slot == 309 and .item != null)] | length == 0' >/dev/null \
+    || fail "a stick in the matrix still matched a recipe: $(ctl screen | jq -c '[.slots[] | select(.slot == 309)]')"
+shot crafting-grid-menu
+echo "  the crafting grid: matrix, result, network-paid and matrix-paid crafts, the view deposit"
+
+# Slice 28, from the notes-tail Next slice (the pattern grid). The grid's own
+# half of upstream's pattern grid: a 3x3 matrix, a result preview, a pattern
+# input and an encoded output, and a network view. The autocrafting system the
+# patterns would feed is blocked(no-autocrafting-system) at this pin.
+echo "== the pattern grid: matrix, encoded pattern, network view =="
+net minecraft:the_end 38 64 25
+ctl command "execute in minecraft:the_end run fill 32 64 25 56 74 25 minecraft:air" >/dev/null
+ctl command "execute in minecraft:the_end run tp @s 40.5 64 23.5" >/dev/null
+ctl wait 10
+ctl command "execute in minecraft:the_end run setblock 38 64 25 refinedstorage:controller" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 39 64 25 refinedstorage:cable" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 40 64 25 refinedstorage:disk_drive" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 41 64 25 refinedstorage:pattern_grid" >/dev/null
+ctl wait 12
+charge_net
+expect_state 41 64 25 'active=true'
+ctl command "gamemode creative" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl command "data merge block 40 64 25 {Items:[{Slot:0b,id:\"refinedstorage:1k_storage_disk\",count:1,components:{\"refinedstorage:storage\":{capacity:1024,stacks:[{id:\"minecraft:diamond\",count:1}]}}}]}" >/dev/null
+ctl wait 8
+charge_net
+before=$(net_items 38 64 25)
+[ "$before" = 1 ] || fail "the pattern network holds $before items, expected 1"
+ctl give minecraft:string 2 >/dev/null
+ctl give minecraft:slime_ball 1 >/dev/null
+ctl give refinedstorage:pattern 1 >/dev/null
+ctl wait 4
+open_menu 41 64 25 54
+ctl screen | jq -e '[.slots[] | select(.slot >= 300 and .slot <= 311 and .item != null)] | length == 0' >/dev/null \
+    || fail "a fresh pattern grid shows items in its matrix or result: $(ctl screen | jq -c '[.slots[] | select(.slot >= 300 and .slot <= 311)]')"
+# The recipe is processor_binding ("   /SLS/   "): 2 strings and 1 slime ball.
+ctl click-slot "$(inv_slot minecraft:string)"
+ctl wait 2
+ctl click-slot 303 right
+ctl wait 2
+ctl click-slot 305 right
+ctl wait 2
+ctl click-slot "$(inv_slot minecraft:slime_ball)"
+ctl wait 2
+ctl click-slot 304 right
+ctl wait 6
+charge_net
+echo "  matrix: $(ctl screen | jq -c '[.slots[] | select(.slot >= 300 and .slot <= 308) | {cell: (.slot - 300), item, count}]')"
+result=$(ctl screen | jq -c '[.slots[] | select(.slot == 309)][0] // empty')
+echo "  result: $result"
+case "$result" in
+    *refinedstorage:processor_binding*) ;;
+    *) fail "the pattern grid's result is $result, expected refinedstorage:processor_binding" ;;
+esac
+# A blank pattern in the input is encoded from the matrix into the output.
+ctl click-slot "$(inv_slot refinedstorage:pattern)"
+ctl wait 2
+ctl click-slot 310
+ctl wait 8
+charge_net
+pattern_out=$(ctl screen | jq -c '[.slots[] | select(.slot == 311 and .item != null)][0] // empty')
+echo "  encoded pattern: $pattern_out"
+[ -n "$pattern_out" ] || fail "the pattern grid did not encode the matrix into its output"
+expect_reply "refinedstorage info 41 64 25" "Pattern grid at 41,64,25: 3 matrix items, pattern minecraft:string x1, minecraft:slime_ball x1, minecraft:string x1 -> refinedstorage:processor_binding x8"
+ctl screen | jq -e '[.slots[] | select(.slot == 310 and .item != null)] | length == 0' >/dev/null \
+    || fail "the pattern input still holds an item after the encode: $(ctl screen | jq -c '[.slots[] | select(.slot == 310)]')"
+# Take the encoded pattern back: it lands in the inventory, the matrix stays.
+ctl click-slot 311
+ctl wait 2
+ctl click-slot "$(empty_inv_slot)"
+ctl wait 6
+[ "$(count_of refinedstorage:pattern)" = 1 ] \
+    || fail "the encoded pattern is not in the inventory: $(count_of refinedstorage:pattern) of 1"
+ctl screen | jq -e '[.slots[] | select(.slot >= 300 and .slot <= 308 and .item != null)] | length == 3' >/dev/null \
+    || fail "the matrix lost its template cells after the encode: $(ctl screen | jq -c '[.slots[] | select(.slot >= 300 and .slot <= 308)]')"
+if [ "$SELFTEST" = patterngrid ]; then
+    echo "(selftest: must fail) the pattern grid left its output empty"
+    [ -z "$pattern_out" ] \
+        || fail "the pattern grid encoded the matrix (${pattern_out}); the old empty-output answer is gone"
+fi
+# A wrong ingredient in an empty cell matches nothing: no new pattern appears.
+ctl give minecraft:stick 1 >/dev/null
+ctl wait 4
+ctl click-slot "$(inv_slot minecraft:stick)"
+ctl wait 2
+ctl click-slot 301 right
+ctl wait 6
+charge_net
+ctl screen | jq -e '[.slots[] | select(.slot == 311 and .item != null)] | length == 0' >/dev/null \
+    || fail "a wrong ingredient still encoded a pattern: $(ctl screen | jq -c '[.slots[] | select(.slot == 311)]')"
+# The view still deposits: the diamond is entry 0; 3 gold make the network 4.
+ctl screen | jq -e '[.slots[] | select(.slot >= 312 and .item != null)][0].item == "minecraft:diamond"' >/dev/null \
+    || fail "the pattern grid's view does not list the network's diamond: $(ctl screen | jq -c '[.slots[] | select(.slot >= 312)]')"
+ctl give minecraft:gold_ingot 3 >/dev/null
+ctl wait 4
+ctl click-slot "$(inv_slot minecraft:gold_ingot)" shift
+ctl wait 6
+charge_net
+[ "$(net_items 38 64 25)" = 4 ] || fail "a deposit through the pattern grid's view left the network at $(net_items 38 64 25), expected 4"
+shot pattern-grid-menu
+echo "  the pattern grid: matrix, encoded pattern, take-back, wrong-ingredient control, the view deposit"
+
+# Slice 29, the pattern grid's processing type (the 0.2.28 report's Next slice).
+# The type is upstream's GUI button (PatternTypeButton) and the pin cannot draw
+# buttons, so /refinedstorage pattern reads and writes it; the processing layout
+# is nine input cells, nine output cells, the pattern input and output and a
+# 34-entry view.
+echo "== the pattern grid: the processing type =="
+ctl command "clear @s" >/dev/null
+expect_reply "refinedstorage pattern 41 64 25" "Pattern grid at 41,64,25: type crafting"
+expect_reply "refinedstorage pattern 41 64 25 processing" "Pattern grid at 41,64,25: type processing"
+expect_reply "refinedstorage pattern 41 64 25" "Pattern grid at 41,64,25: type processing"
+ctl wait 8
+charge_net
+# The menu was open in the crafting layout: after the switch slot 309 is the
+# first processing output cell (empty), not the crafting result preview.
+ctl screen | jq -e '[.slots[] | select(.slot == 309 and .item != null)] | length == 0' >/dev/null \
+    || fail "the menu kept the crafting result after the processing switch: $(ctl screen | jq -c '[.slots[] | select(.slot == 309)]')"
+ctl give minecraft:string 8 >/dev/null
+ctl give minecraft:slime_ball 1 >/dev/null
+ctl give refinedstorage:processor_binding 8 >/dev/null
+ctl wait 4
+ctl click-slot "$(inv_slot minecraft:string)"
+ctl wait 2
+ctl click-slot 300
+ctl wait 2
+ctl click-slot "$(inv_slot minecraft:slime_ball)"
+ctl wait 2
+ctl click-slot 304 right
+ctl wait 2
+ctl click-slot "$(inv_slot refinedstorage:processor_binding)"
+ctl wait 2
+ctl click-slot 309
+ctl wait 6
+charge_net
+# A blank pattern in the input is encoded from the cells into the output.
+ctl give refinedstorage:pattern 1 >/dev/null
+ctl wait 4
+ctl click-slot "$(inv_slot refinedstorage:pattern)"
+ctl wait 2
+ctl click-slot 318
+ctl wait 8
+charge_net
+processing_out=$(ctl screen | jq -c '[.slots[] | select(.slot == 319 and .item != null)][0] // empty')
+echo "  encoded processing pattern: $processing_out"
+[ -n "$processing_out" ] || fail "the pattern grid did not encode the processing cells into its output"
+expect_reply "refinedstorage info 41 64 25" "Pattern grid at 41,64,25: type processing, 2 input items, 1 output items, pattern minecraft:string x8, minecraft:slime_ball x1 -> refinedstorage:processor_binding x8"
+ctl screen | jq -e '[.slots[] | select(.slot == 318 and .item != null)] | length == 0' >/dev/null \
+    || fail "the pattern input still holds an item after the processing encode: $(ctl screen | jq -c '[.slots[] | select(.slot == 318)]')"
+# Take the encoded pattern back: it lands in the inventory, the cells stay.
+ctl click-slot 319
+ctl wait 2
+ctl click-slot "$(empty_inv_slot)"
+ctl wait 6
+[ "$(count_of refinedstorage:pattern)" = 1 ] \
+    || fail "the encoded processing pattern is not in the inventory: $(count_of refinedstorage:pattern) of 1"
+ctl screen | jq -e '[.slots[] | select(.slot >= 300 and .slot <= 317 and .item != null)] | length == 3' >/dev/null \
+    || fail "the processing cells lost their contents after the encode: $(ctl screen | jq -c '[.slots[] | select(.slot >= 300 and .slot <= 317)]')"
+if [ "$SELFTEST" = processing ]; then
+    echo "(selftest: must fail) the pattern grid left its processing output empty"
+    [ -z "$processing_out" ] \
+        || fail "the pattern grid encoded the processing cells (${processing_out}); the old empty-output answer is gone"
+fi
+# Empty the output cells: a blank pattern then encodes nothing (the output is
+# part of the rule).
+ctl click-slot 309
+ctl wait 2
+ctl click-slot "$(empty_inv_slot)"
+ctl wait 4
+ctl give refinedstorage:pattern 1 >/dev/null
+ctl wait 4
+ctl click-slot "$(inv_slot refinedstorage:pattern)"
+ctl wait 2
+ctl click-slot 318
+ctl wait 8
+charge_net
+ctl screen | jq -e '[.slots[] | select(.slot == 319 and .item != null)] | length == 0' >/dev/null \
+    || fail "a processing grid with no output still encoded a pattern: $(ctl screen | jq -c '[.slots[] | select(.slot == 319)]')"
+# The view still deposits in the processing layout: the diamond is entry 0.
+charge_net
+ctl wait 4
+ctl screen | jq -e '[.slots[] | select(.slot >= 320 and .item != null)][0].item == "minecraft:diamond"' >/dev/null \
+    || fail "the processing grid's view does not list the network's diamond: $(ctl screen | jq -c '[.slots[] | select(.slot >= 320)]')"
+before=$(net_items 38 64 25)
+ctl give minecraft:gold_ingot 3 >/dev/null
+ctl wait 4
+ctl click-slot "$(inv_slot minecraft:gold_ingot)" shift
+ctl wait 6
+charge_net
+[ "$(net_items 38 64 25)" = "$((before + 3))" ] \
+    || fail "a deposit through the processing grid's view left the network at $(net_items 38 64 25), expected $((before + 3))"
+shot processing-grid-menu
+echo "  the pattern grid: the processing type, its encoded pattern, take-back, the no-output control, the view deposit"
+
+# Slice 32: the dyed crafting and pattern grids. Each is the same block as its
+# base with a colour, so each opens the same 9x6 menu over its own matrix. The
+# base variant answers the identical result (differential); SELFTEST=dyedcrafting
+# asserts the dyed result is empty (it is not) and exits 1.
+echo "== the dyed crafting grids: 15 ids, the same matrix and result as the base =="
+python3 "$PORT/tools/gen_dyed_crafting_pattern_grids.py" --check || fail "the dyed crafting/pattern grid content drifted from its generator"
+ctl close >/dev/null 2>&1 || true
+ctl wait 4
+# The arena floor ends at z=24; the next two phases stand on rows extended here.
+ctl command "execute in minecraft:the_end run fill 32 63 25 56 63 31 minecraft:stone" >/dev/null
+ctl command "execute in minecraft:the_end run fill 32 64 25 56 74 31 minecraft:air" >/dev/null
+ctl command "execute in minecraft:the_end run tp @s 40.5 64 26.5" >/dev/null
+ctl wait 10
+x=40
+for colour in white orange magenta yellow lime pink gray light_gray cyan purple blue brown green red black; do
+    ctl command "execute in minecraft:the_end run setblock $x 64 27 refinedstorage:${colour}_crafting_grid" >/dev/null
+    x=$((x + 1))
+done
+ctl wait 10
+x=40
+for colour in white orange magenta yellow lime pink gray light_gray cyan purple blue brown green red black; do
+    expect_state "$x" 64 27 "refinedstorage:${colour}_crafting_grid"
+    x=$((x + 1))
+done
+# The row was a controller-less network of grids: clear it before the real one.
+ctl command "execute in minecraft:the_end run fill 40 64 27 54 74 27 minecraft:air" >/dev/null
+ctl wait 8
+net minecraft:the_end 38 64 27
+renet() { charge minecraft:the_end 38 64 27; }
+ctl command "execute in minecraft:the_end run setblock 38 64 27 refinedstorage:controller" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 39 64 27 refinedstorage:cable" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 40 64 27 refinedstorage:disk_drive" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 41 64 27 refinedstorage:white_crafting_grid" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 42 64 27 refinedstorage:crafting_grid" >/dev/null
+ctl wait 12
+renet
+expect_state 41 64 27 'active=true'
+ctl command "gamemode creative" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl wait 4
+open_menu 41 64 27 54
+ctl screen | jq -e '[.slots[] | select(.slot >= 300 and .slot <= 309 and .item != null)] | length == 0' >/dev/null \
+    || fail "a fresh dyed crafting grid shows items in its matrix or result: $(ctl screen | jq -c '[.slots[] | select(.slot >= 300 and .slot <= 309)]')"
+ctl give minecraft:string 2 >/dev/null
+ctl give minecraft:slime_ball 1 >/dev/null
+ctl wait 4
+ctl click-slot "$(inv_slot minecraft:string)"
+ctl wait 2
+ctl click-slot 303 right
+ctl wait 2
+ctl click-slot 305 right
+ctl wait 2
+ctl click-slot "$(inv_slot minecraft:slime_ball)"
+ctl wait 2
+ctl click-slot 304 right
+ctl wait 6
+renet
+result=$(ctl screen | jq -c '[.slots[] | select(.slot == 309)][0] // empty')
+echo "  white crafting grid result: $result"
+case "$result" in
+    *refinedstorage:processor_binding*) ;;
+    *) fail "the dyed crafting grid's result is $result, expected refinedstorage:processor_binding" ;;
+esac
+[ "$(jq -r '.count' <<<"$result")" = 8 ] || fail "the dyed crafting grid's result is not 8 bindings: $result"
+if [ "$SELFTEST" = dyedcrafting ]; then
+    echo "(selftest: must fail) asserting the dyed crafting grid's result is empty"
+    [ -z "$result" ] || fail "the dyed crafting grid matched a recipe ($result); the old empty-result answer is gone"
+fi
+# Take it: the network holds no string or slime ball, so the matrix cells pay.
+ctl click-slot 309
+ctl wait 4
+ctl click-slot "$(empty_inv_slot)"
+ctl wait 6
+[ "$(count_of refinedstorage:processor_binding)" = 8 ] \
+    || fail "the dyed crafting grid's bindings are not in the inventory: $(count_of refinedstorage:processor_binding) of 8"
+renet
+ctl screen | jq -e '[.slots[] | select(.slot >= 300 and .slot <= 308 and .item != null)] | length == 0' >/dev/null \
+    || fail "the dyed crafting grid's matrix still holds items after the take: $(ctl screen | jq -c '[.slots[] | select(.slot >= 300 and .slot <= 308)]')"
+ctl close
+ctl wait 4
+# The base variant with the same items answers the identical result.
+open_menu 42 64 27 54
+ctl give minecraft:string 2 >/dev/null
+ctl give minecraft:slime_ball 1 >/dev/null
+ctl wait 4
+ctl click-slot "$(inv_slot minecraft:string)"
+ctl wait 2
+ctl click-slot 303 right
+ctl wait 2
+ctl click-slot 305 right
+ctl wait 2
+ctl click-slot "$(inv_slot minecraft:slime_ball)"
+ctl wait 2
+ctl click-slot 304 right
+ctl wait 6
+renet
+base_result=$(ctl screen | jq -c '[.slots[] | select(.slot == 309)][0] // empty')
+echo "  base crafting grid result: $base_result"
+[ "$base_result" = "$result" ] || fail "the base crafting grid answered $base_result, the dyed one $result"
+shot dyed-crafting-grid-menu
+ctl close
+ctl wait 4
+
+echo "== the dyed pattern grids: 15 ids, the same encode as the base =="
+x=40
+for colour in white orange magenta yellow lime pink gray light_gray cyan purple blue brown green red black; do
+    ctl command "execute in minecraft:the_end run setblock $x 64 29 refinedstorage:${colour}_pattern_grid" >/dev/null
+    x=$((x + 1))
+done
+ctl wait 10
+x=40
+for colour in white orange magenta yellow lime pink gray light_gray cyan purple blue brown green red black; do
+    expect_state "$x" 64 29 "refinedstorage:${colour}_pattern_grid"
+    x=$((x + 1))
+done
+ctl command "execute in minecraft:the_end run fill 40 64 29 54 74 29 minecraft:air" >/dev/null
+ctl wait 8
+net minecraft:the_end 38 64 29
+renet() { charge minecraft:the_end 38 64 29; }
+ctl command "execute in minecraft:the_end run tp @s 40.5 64 28.5" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 38 64 29 refinedstorage:controller" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 39 64 29 refinedstorage:cable" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 40 64 29 refinedstorage:disk_drive" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 41 64 29 refinedstorage:white_pattern_grid" >/dev/null
+ctl command "execute in minecraft:the_end run setblock 42 64 29 refinedstorage:pattern_grid" >/dev/null
+ctl wait 12
+renet
+expect_state 41 64 29 'active=true'
+ctl command "gamemode creative" >/dev/null
+ctl command "clear @s" >/dev/null
+ctl wait 4
+# encode_on X Y Z: the same 2 strings + slime ball matrix, a blank pattern in the
+# input, and the encoded output slot 311 printed as JSON. Every ctl but the last
+# is silent: the function's stdout is captured.
+encode_on() {
+    open_menu "$1" "$2" "$3" 54 >/dev/null
+    # A previously taken encoded pattern would be found first by inv_slot:
+    # clear it so the click places a blank one.
+    ctl command "clear @s refinedstorage:pattern" >/dev/null
+    ctl give minecraft:string 2 >/dev/null
+    ctl give minecraft:slime_ball 1 >/dev/null
+    ctl give refinedstorage:pattern 1 >/dev/null
+    ctl wait 4 >/dev/null
+    ctl click-slot "$(inv_slot minecraft:string)" >/dev/null
+    ctl wait 2 >/dev/null
+    ctl click-slot 303 right >/dev/null
+    ctl wait 2 >/dev/null
+    ctl click-slot 305 right >/dev/null
+    ctl wait 2 >/dev/null
+    ctl click-slot "$(inv_slot minecraft:slime_ball)" >/dev/null
+    ctl wait 2 >/dev/null
+    ctl click-slot 304 right >/dev/null
+    ctl wait 4 >/dev/null
+    ctl click-slot "$(inv_slot refinedstorage:pattern)" >/dev/null
+    ctl wait 2 >/dev/null
+    ctl click-slot 310 >/dev/null
+    ctl wait 8 >/dev/null
+    charge minecraft:the_end 38 64 29 >/dev/null
+    ctl screen | jq -c '[.slots[] | select(.slot == 311 and .item != null)][0] // empty'
+}
+white_out=$(encode_on 41 64 29)
+echo "  white pattern grid encoded: $white_out"
+[ -n "$white_out" ] || fail "the dyed pattern grid did not encode the matrix into its output"
+# Take it out so the base can encode the same matrix into an empty output.
+ctl click-slot 311
+ctl wait 2
+ctl click-slot "$(empty_inv_slot)"
+ctl wait 6
+ctl close
+ctl wait 4
+base_out=$(encode_on 42 64 29)
+echo "  base pattern grid encoded: $base_out"
+[ "$(jq -c 'del(.slot)' <<<"$white_out")" = "$(jq -c 'del(.slot)' <<<"$base_out")" ] \
+    || fail "the dyed pattern grid encoded $(jq -c 'del(.slot)' <<<"$white_out"), the base $(jq -c 'del(.slot)' <<<"$base_out")"
+shot dyed-pattern-grid-menu
+ctl close
+ctl wait 4
+
+echo "== the dyed controllers: 15 ids, and a white controller is a controller =="
+python3 "$PORT/tools/gen_dyed_controllers.py" --check || fail "the dyed controller content drifted from its generator"
+# Upstream registers one controller block per dye (#refinedstorage:controllers
+# names all 16; the base controller is light_blue's model, so the port carries
+# 15 more). The row proves each id is its own block; the network below proves
+# they are the base controller's kind - same block entity, same buffer.
+ctl command "execute in minecraft:the_end run tp @s 40.5 64 33.5"
+# A floor under the whole phase: this row is north of the arena's stone slab,
+# and a creative player teleported into the air falls out of click reach.
+ctl command "execute in minecraft:the_end run fill 38 63 30 54 63 33 minecraft:stone" >/dev/null
+ctl command "execute in minecraft:the_end run fill 38 64 30 54 74 33 minecraft:air" >/dev/null
+x=38
+for colour in white orange magenta yellow lime pink gray light_gray cyan purple blue brown green red black; do
+    ctl command "execute in minecraft:the_end run setblock $x 64 31 refinedstorage:${colour}_controller" >/dev/null
+    x=$((x + 1))
+done
+ctl wait 10
+x=38
+for colour in white orange magenta yellow lime pink gray light_gray cyan purple blue brown green red black; do
+    expect_state "$x" 64 31 "refinedstorage:${colour}_controller"
+    x=$((x + 1))
+done
+ctl command "execute in minecraft:the_end run fill 38 64 31 54 74 31 minecraft:air" >/dev/null
+ctl wait 8
+
+# A fresh network on a white controller: controller - cable - grid, with a 1k
+# storage block beside the controller to hold a deposit.
+ctl command "execute in minecraft:the_end run setblock 40 64 31 refinedstorage:white_controller"
+ctl command "execute in minecraft:the_end run setblock 41 64 31 refinedstorage:cable"
+ctl command "execute in minecraft:the_end run setblock 42 64 31 refinedstorage:grid"
+ctl command "execute in minecraft:the_end run setblock 40 64 32 refinedstorage:1k_storage_block"
+ctl wait 12
+net minecraft:the_end 40 64 31
+expect_state 40 64 31 'refinedstorage:white_controller'
+expect_info 42 64 31 "online (4 nodes, 1 controller, 0 drive, 1 grid)"
+# Its buffer is the base controller's: a full charge names the network's
+# 1,000 FE capacity, and the white block's own energy_type reads back `on`.
+expect_reply "refinedstorage energy 40 64 31 1000" "1000/1000 FE (was 0)"
+ctl wait 2
+expect_state 40 64 31 'energy_type=on'
+ctl command "execute in minecraft:the_end run tp @s 38.5 64 31.5"
+ctl look-at block 40 64 31 >/dev/null 2>&1 || true
+ctl wait 2
+shot dyed-controller
+if [ "$SELFTEST" = dyedcontroller ]; then
+    echo "(selftest: must fail) asserting the white controller's network stays offline"
+    expect_info 42 64 31 "offline"
+fi
+
+# The menu of the white controller's network: online, and a deposit lists.
+ctl command "execute in minecraft:the_end run tp @s 42.5 64 33.5"
+ctl command "clear @s minecraft:emerald" >/dev/null
+ctl give minecraft:emerald 2
+ctl wait 4
+open_menu 42 64 31 54
+charge_net
+ctl click-slot "$(inv_slot minecraft:emerald)" shift
+ctl wait 8
+charge_net
+expect_slots '[{"slot":300,"item":"minecraft:emerald","count":2}]'
+shot dyed-controller-grid
+ctl close
+ctl wait 4
+
+# The controller is the network's buffer: breaking it takes the network offline
+# while the storage block keeps the emeralds, and a re-placed white controller
+# is that network's buffer again - the charge reads `was 0` on the new block
+# entity, its 1,000 FE capacity, and its energy_type is read back from the block.
+ctl command "execute in minecraft:the_end run setblock 40 64 31 minecraft:air"
+ctl wait 10
+expect_info 42 64 31 "offline (3 nodes, 0 controller, 0 drive, 1 grid)"
+ctl command "execute in minecraft:the_end run setblock 40 64 31 refinedstorage:white_controller"
+ctl wait 10
+expect_reply "refinedstorage energy 40 64 31 1000" "1000/1000 FE (was 0)"
+ctl wait 2
+expect_state 40 64 31 'energy_type=on'
+expect_info 42 64 31 "online (4 nodes, 1 controller, 0 drive, 1 grid)"
+open_menu 42 64 31 54
+charge_net
+expect_slots '[{"slot":300,"item":"minecraft:emerald","count":2}]'
+ctl close
+ctl wait 4
+
+# The base controller is the differential: the same network shape answers the
+# same charge and the same energy_type.
+ctl command "execute in minecraft:the_end run setblock 46 64 31 refinedstorage:controller"
+ctl command "execute in minecraft:the_end run setblock 47 64 31 refinedstorage:cable"
+ctl command "execute in minecraft:the_end run setblock 48 64 31 refinedstorage:grid"
+ctl command "execute in minecraft:the_end run setblock 46 64 32 refinedstorage:1k_storage_block"
+ctl wait 12
+net minecraft:the_end 46 64 31
+expect_reply "refinedstorage energy 46 64 31 1000" "1000/1000 FE (was 0)"
+ctl wait 2
+expect_state 46 64 31 'energy_type=on'
+expect_info 48 64 31 "online (4 nodes, 1 controller, 0 drive, 1 grid)"
+
+echo "== a dyed controller drops itself =="
+ctl command "execute in minecraft:the_end run setblock 40 64 32 minecraft:air"
+ctl command "gamemode survival"
+ctl give minecraft:diamond_pickaxe 1
+ctl wait 4
+ctl select minecraft:diamond_pickaxe
+ctl wait 6
+ctl command "execute in minecraft:the_end run tp @s 40.5 64 33.5"
+ctl wait 6
+broken=$(ctl break 40 64 31) || fail "cannot break the white controller: $broken"
+echo "  white controller drops: $(echo "$broken" | jq -c '.drops')"
+[ "$(echo "$broken" | jq -r '.drops["refinedstorage:white_controller"] // 0')" -ge 1 ] \
+    || fail "the white controller did not drop itself: $(echo "$broken" | jq -c '.drops')"
+ctl command "gamemode creative"
+ctl command "clear @s"
+ctl command "execute in minecraft:the_end run fill 38 64 30 54 74 33 minecraft:air" >/dev/null
+ctl wait 8
+
+echo "PASS: the wireless transmitter joined its network through the facing side only (offline facing away, active facing the cable), /refinedstorage info named it and its range 16 blocks, a use 2.5 blocks away and one exactly 16 blocks away were accepted, 17 blocks away was refused naming the distance, an offline transmitter refused and a position without one answered so, a use from the End against the overworld transmitter was refused as a different dimension while the same command under execute in was accepted, the item placed against the clicked face and the block dropped itself, every carried recipe crafts in game with its declared output and count (130 now, each with its wrong-ingredient control), the machine casing places, reads back and drops itself, the wireless grid is unbound until it is used on a transmitter and then names it (dimension and position in its own component), a use inside the range opens the network's 9x6 view with 54 slots, a shift-click in the player inventory deposits 5 diamonds on the network and a shift-click on the view withdraws them back, 17 blocks out is refused naming the distance while 16 blocks out opens the view, the same item and binding is refused as a different dimension from the overworld and accepted in the End, the refinedstorage:wireless advancement is not granted by a transmitter alone and is granted by the grid and a transmitter together, two networks in one dimension each listed their own 3 gold while the other network held 3 too, two grids on one network never offered the same items twice, the cable follows its neighbours and the grid is active with a controller, the disk went into the drive and the grid listed what was deposited through its menu, the search filtered it, a shift-click withdrew the diamonds, breaking the controller took the network offline and putting it back restored the disk's gold, a network without a drive listed nothing, a stick did not enter the drive, a vanilla barrel is not a network block, a range upgrade in the transmitter's own upgrade slot raised its range to 24 blocks so the same 17.0-block use was accepted and the wireless grid opened its view naming 24 blocks, the transmitter's four-slot menu showed the upgrade and refused a diamond, a creative range upgrade gave unlimited range (70.5 blocks out accepted, another dimension still refused), the importer turned on its network moved 3 items in 20 ticks without an upgrade and emptied its source in one pass with a stack upgrade (64 in 20 ticks), four speed upgrades made the same 20 ticks move a stack and /refinedstorage info named the upgrade counts and the work interval (9 ticks down to 1), its filter blocked the resource it names while an empty filter imported everything, the exporter moved exactly the 4 gold its filter names into the chest it faces and an exporter with no filter moved nothing, a machine menu showed its 13 slots and its upgrade row refused a diamond, both machine items were given and read back, both machine blocks dropped themselves, the wireless grid's own 1,000 FE buffer fell by exactly 5 on the open, 5 on a deposit and 5 on a withdrawal with no drift over ticks, and at 0 item FE the same deposit was refused for the item's energy while the network stayed online and still printed its own energy line, a survival break of the importer carried its four speed upgrades, its stack upgrade and its dirt filter entry on the item with none of them spilled beside it and the re-placed machine listed every slot where it was, a broken transmitter's four range upgrades travelled the same way, a 4k disk cut a saved 5,000-item component to its own 4,096 and refused the 4,097th item deposited through the grid while its total stayed 4,096 over a 20-tick window, a 16k disk held 16,384 and a 64k disk 65,536, the creative disk took the same 1-item deposit the full 64k disk refused and kept ingesting past 65,536 with its readout saying unlimited, a 4k disk holding 4,096 cobblestone and a 16k storage part made a 16k disk in a crafting table with the 4k disk's contents and the destination's 16,384-item room, the 4k disk was consumed and its own 4k part came back in the cell it left, the crafted disk read 4096/16384 items in the drive and the network totalled 4,096, and the 1k disk's 3 gold and a 4k disk's 4,096 items both kept their contents across a relaunch, placing one of a stack of two payload importers left one item in the hand still carrying its own payload and each placement made a machine with all six slots where they were, a creative break spilled all five slot items on the ground, dropped no machine item and left no importer behind, and /refinedstorage charge and /refinedstorage energy were refused for a level-0 LAN guest that ran the mod's own level-0 info command first, without moving either buffer, while the owner's charge worked and a stick was refused as not a grid with no energy component written, an external storage facing a chest with 8 stones made a grid list them next to an empty disk, a 5-gold deposit through the grid landed in that chest and a withdrawal took it back out, and removing the block or its faced chest dropped exactly the chest's remaining stock from the network while a fresh chest restored all 8, an interface with a diamond in its filter moved the five diamonds from the disk into its nine-slot buffer in one work tick and a hopper beneath the interface listed all five through the ITEMS capability, an unconfigured interface moved nothing, breaking the interface stopped the transfer while a freshly seeded disk kept its five, and re-placing it without a filter still moved nothing, a relay bridging two networks in one block passed the input disk's 8 items to the output network while the output disk stayed empty, a withdrawal through the output grid took the 3 gold from the input disk and a deposit returned them there, turning pass-storage off or breaking the relay made the output network total 0 while the input kept its 8, an unconfigured detector read powered=false, one configured ABOVE 4 over five diamonds read powered=true and its parsed info line named minecraft:diamond 4 above network 5 powered 2 FE/tick, raising it to ABOVE 10 made it powered=false and EQUAL 5 powered while UNDER 5 did not, an unconfigured storage monitor read none 0, one configured for gold read its parsed 3 on the network at 4 FE/tick through the repaired /refinedstorage monitor command, that command's insert 5 parsed inserted 5 minecraft:gold_ingot and raised the readout to 8, extract took all 8 back to 0, and extract one took exactly one of a fresh two, and the review fix: a level-0 LAN guest ran the bare monitor and relay readouts but monitor extract, monitor insert, a relay toggle and a grid search clear were refused for it with the network total, the monitor readout, the relay property, the grid view and its own gold unchanged, while the operator relay toggle and search clear worked, and the portable grid: its 9x6 item menu took a disk into slot 300 and listed its 3 gold deposited and withdrawn through the view at exactly 5 FE per open, insert and extract, a deposit at 0 item FE was refused without moving anything, the block form opened the same view with the disk and the charge the item carried (its open paying 5), a creative placement stripped the payload so the same item made an empty grid, and a survival break dropped the grid with its disk on the item (nothing spilled) whose re-place restored the view, and the crafting grid: its 9x6 menu showed a 3x3 matrix, a result slot and a 44-entry network view, 2 strings and a slime ball in the matrix matched refinedstorage:processor_binding x8, the plain take put 8 bindings in the inventory while the network total fell by exactly the 3 ingredients and the matrix kept its template cells, a shift-click crafted again as the cells paid, the view listed the network's diamond and a deposit through it raised the total, and a stick in the matrix matched no recipe, and the pattern grid: its 9x6 menu showed a 3x3 matrix, a result slot, a pattern input and output and a 42-entry network view, 2 strings and a slime ball in the matrix matched refinedstorage:processor_binding x8, a blank pattern in the input was encoded into the output (read back as minecraft:string x1, minecraft:slime_ball x1, minecraft:string x1 -> refinedstorage:processor_binding x8) and consumed, the encoded pattern was taken back into the inventory with the matrix kept, a wrong ingredient encoded nothing new, and a deposit through its view raised the network total, and the pattern grid's processing type: the command read crafting, wrote processing and read it back, the menu switched to nine input cells, nine output cells, a pattern input and output and a 34-entry view, 8 strings and 1 slime ball in the inputs and 8 bindings in an output encoded into a processing pattern (read back as minecraft:string x8, minecraft:slime_ball x1 -> refinedstorage:processor_binding x8) and consumed the blank, the encoded pattern was taken back with the cells kept, a blank pattern with no output encoded nothing, and a deposit through its view raised the network total, and the storage block's filter: in allow mode a gold ingot was refused while a diamond was stored, in block mode the diamond was refused while the gold was stored, and an emptied filter stored the diamond again (the saved compound read back filter allow [minecraft:diamond] and filter block []), and the dyed grid variants: 15 dyed grid blocks read back in a row, a white grid joined the first network (5 nodes, 2 grid), its 54-slot menu showed nothing while the base grid promised the 3 gold, took a 2-diamond deposit that its view then listed and gave it back through the view (the network total 5 then 3), the base grid still answered the 3 gold, and a survival break of the emptied white grid dropped it with nothing spilled, and the dyed crafting and pattern grids: 15 dyed crafting grid blocks and 15 dyed pattern grid blocks read back in a row, a white crafting grid's 2 strings + slime ball matrix matched refinedstorage:processor_binding x8 which its take delivered while emptying the matrix, the base crafting grid answered the identical result, and a white pattern grid encoded the same matrix into the same pattern item as the base, and the storage block's configuration: the default line read access insert_extract, void off, priority insert 0 extract 0, fuzzy off, an extract-only block refused an emerald deposit while the network total stayed 2, an insert-only block refused a diamond withdrawal that the same click made under extract mode (total 2, then 1), the same emerald deposit landed under insert mode, a full seeded 1k block without void excess bounced the allowed emerald back while void excess destroyed it (the total 1024 throughout) and a BLOCK filter under void excess refused instead of voiding, and with two blocks on one network the higher insert priority took each emerald first while a right-click withdrawal emptied the higher extract priority block first, and a bare diamond_sword filter entry refused a damaged sword until fuzzy mode accepted it, the plain sword stored under the exact filter, and the dyed cables: 15 dyed cable blocks read back in a row, a white cable in the base cable's place carried the same six connection bits (controller west, drive east, nothing else) and the same 54-slot grid view of the disk, a fresh emerald deposited through it was listed and taken back, a black cable beside it was refused on both sides (its own offline one-node network) while a second white cable and then the default cable joined it (5 nodes, 1 grid), a survival break of the white cable dropped it, and the base cable answered the same bits afterwards, and the dyed controllers: 15 dyed controller blocks read back in a row, a white controller made its network online with a 1,000 FE buffer (a full charge read 1000/1000 was 0) whose energy_type read back on and whose grid menu listed a 2-emerald deposit, a break took it offline and a re-place made it the network's buffer again (was 0, then 1000/1000, on) with the emeralds still listed, the base controller answered the same charge and energy_type, and a survival break of the white controller dropped it"
 # The cleanup trap prints EXIT:<status> as the last line.

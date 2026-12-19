@@ -70,6 +70,128 @@ pub const STORAGE_BLOCK_IDS: [&str; 5] = [
 /// `@Nullable Long capacity` is `null`): creative-only, no recipe, no ceiling.
 pub const CREATIVE_STORAGE_BLOCK: &str = "refinedstorage:creative_storage_block";
 
+/// The dyed grid ids (slice 31): upstream registers one grid block per dye
+/// (`Blocks.getGrid()` over the 16 `GridBlock`s, `#refinedstorage:grids`
+/// naming every one), and they are all the same kind. `light_blue` is the base
+/// `grid`'s own model, so its colour is the base id, not a separate block.
+pub const DYED_GRIDS: [&str; 15] = [
+    "refinedstorage:white_grid",
+    "refinedstorage:orange_grid",
+    "refinedstorage:magenta_grid",
+    "refinedstorage:yellow_grid",
+    "refinedstorage:lime_grid",
+    "refinedstorage:pink_grid",
+    "refinedstorage:gray_grid",
+    "refinedstorage:light_gray_grid",
+    "refinedstorage:cyan_grid",
+    "refinedstorage:purple_grid",
+    "refinedstorage:blue_grid",
+    "refinedstorage:brown_grid",
+    "refinedstorage:green_grid",
+    "refinedstorage:red_grid",
+    "refinedstorage:black_grid",
+];
+
+/// The dyed controller ids (slice 35): upstream registers one controller block
+/// per dye (`AbstractControllerBlock` subclasses, `#refinedstorage:controllers`
+/// naming all 16), and they are all the base controller's kind - one block
+/// entity type, one energy buffer, one `energy_type` state. The base
+/// `controller` is `light_blue`'s own model, so that colour is the base id, not
+/// a separate block.
+pub const DYED_CONTROLLERS: [&str; 15] = [
+    "refinedstorage:white_controller",
+    "refinedstorage:orange_controller",
+    "refinedstorage:magenta_controller",
+    "refinedstorage:yellow_controller",
+    "refinedstorage:lime_controller",
+    "refinedstorage:pink_controller",
+    "refinedstorage:gray_controller",
+    "refinedstorage:light_gray_controller",
+    "refinedstorage:cyan_controller",
+    "refinedstorage:purple_controller",
+    "refinedstorage:blue_controller",
+    "refinedstorage:brown_controller",
+    "refinedstorage:green_controller",
+    "refinedstorage:red_controller",
+    "refinedstorage:black_controller",
+];
+
+/// The dyed cable ids with their dye (slice 34): upstream registers one
+/// `CableBlock` per dye and `#refinedstorage:cables` names all 16. The base
+/// `cable` is gray's own model, so there is no `gray_cable`; it is also the
+/// **default** colour, which connects to every dye (upstream
+/// `ColorableBlock::canAlwaysConnect` is true for the default), while two dyed
+/// cables only join when their colours match.
+pub const DYED_CABLES: [(&str, &str); 15] = [
+    ("refinedstorage:white_cable", "white"),
+    ("refinedstorage:orange_cable", "orange"),
+    ("refinedstorage:magenta_cable", "magenta"),
+    ("refinedstorage:light_blue_cable", "light_blue"),
+    ("refinedstorage:yellow_cable", "yellow"),
+    ("refinedstorage:lime_cable", "lime"),
+    ("refinedstorage:pink_cable", "pink"),
+    ("refinedstorage:light_gray_cable", "light_gray"),
+    ("refinedstorage:cyan_cable", "cyan"),
+    ("refinedstorage:purple_cable", "purple"),
+    ("refinedstorage:blue_cable", "blue"),
+    ("refinedstorage:brown_cable", "brown"),
+    ("refinedstorage:green_cable", "green"),
+    ("refinedstorage:red_cable", "red"),
+    ("refinedstorage:black_cable", "black"),
+];
+
+/// The dye a dyed cable id is, or `None` for any other block (the base cable
+/// included: it is the default colour).
+pub fn cable_color(block: &str) -> Option<&'static str> {
+    DYED_CABLES
+        .into_iter()
+        .find(|(id, _)| *id == block)
+        .map(|(_, color)| color)
+}
+
+/// The dyed crafting grid ids (slice 32): upstream registers a
+/// `CraftingGridBlock` per dye, and `#refinedstorage:crafting_grids` names all
+/// 16 (the base `crafting_grid` is `light_blue`'s model). They are all the
+/// crafting grid's kind: their matrices tick and their menus open.
+pub const DYED_CRAFTING_GRIDS: [&str; 15] = [
+    "refinedstorage:white_crafting_grid",
+    "refinedstorage:orange_crafting_grid",
+    "refinedstorage:magenta_crafting_grid",
+    "refinedstorage:yellow_crafting_grid",
+    "refinedstorage:lime_crafting_grid",
+    "refinedstorage:pink_crafting_grid",
+    "refinedstorage:gray_crafting_grid",
+    "refinedstorage:light_gray_crafting_grid",
+    "refinedstorage:cyan_crafting_grid",
+    "refinedstorage:purple_crafting_grid",
+    "refinedstorage:blue_crafting_grid",
+    "refinedstorage:brown_crafting_grid",
+    "refinedstorage:green_crafting_grid",
+    "refinedstorage:red_crafting_grid",
+    "refinedstorage:black_crafting_grid",
+];
+
+/// The dyed pattern grid ids (slice 32): the same 15 colours, the pattern
+/// grid's kind (`#refinedstorage:pattern_grids` names all 16, the base being
+/// `light_blue`'s model).
+pub const DYED_PATTERN_GRIDS: [&str; 15] = [
+    "refinedstorage:white_pattern_grid",
+    "refinedstorage:orange_pattern_grid",
+    "refinedstorage:magenta_pattern_grid",
+    "refinedstorage:yellow_pattern_grid",
+    "refinedstorage:lime_pattern_grid",
+    "refinedstorage:pink_pattern_grid",
+    "refinedstorage:gray_pattern_grid",
+    "refinedstorage:light_gray_pattern_grid",
+    "refinedstorage:cyan_pattern_grid",
+    "refinedstorage:purple_pattern_grid",
+    "refinedstorage:blue_pattern_grid",
+    "refinedstorage:brown_pattern_grid",
+    "refinedstorage:green_pattern_grid",
+    "refinedstorage:red_pattern_grid",
+    "refinedstorage:black_pattern_grid",
+];
+
 /// The detector block (upstream `common/detector/DetectorBlock`): a network node
 /// that emits a redstone signal from a comparison of a configured resource's
 /// network amount (slice 19).
@@ -127,6 +249,219 @@ pub const STORAGE_BLOCK_USAGE: [u32; 5] = [2, 4, 6, 8, 16];
 /// The charge of storage-block tier `tier` (0 = 1k … 3 = 64k, 4 = creative).
 pub fn storage_block_usage(tier: usize) -> u32 {
     STORAGE_BLOCK_USAGE.get(tier).copied().unwrap_or(0)
+}
+
+/// The most entries a storage block's filter holds: upstream's filter container
+/// is `ResourceContainerImpl.createForFilter`, nine slots.
+pub const STORAGE_FILTER_ENTRIES: usize = 9;
+
+/// How a storage block's filter reads its entries (upstream `FilterMode`):
+/// [`Allow`](StorageFilterMode::Allow) stores only what the entries name,
+/// [`Block`](StorageFilterMode::Block) stores everything else. Upstream
+/// defaults to `Block` (`Filter.mode = FilterMode.BLOCK`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StorageFilterMode {
+    /// Store only the named resources.
+    Allow,
+    /// Store everything but the named resources (upstream's default).
+    #[default]
+    Block,
+}
+
+impl StorageFilterMode {
+    /// The saved spelling (this port's string; upstream saves an int under
+    /// `fim`, `FilterModeSettings`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            StorageFilterMode::Allow => "allow",
+            StorageFilterMode::Block => "block",
+        }
+    }
+
+    /// A saved name back into a mode; `None` for an unknown one (the caller keeps
+    /// upstream's default).
+    pub fn from_name(name: &str) -> Option<Self> {
+        if name.eq_ignore_ascii_case("allow") {
+            Some(StorageFilterMode::Allow)
+        } else if name.eq_ignore_ascii_case("block") {
+            Some(StorageFilterMode::Block)
+        } else {
+            None
+        }
+    }
+}
+
+/// A storage block's filter: the resource entries and the mode they are read
+/// under (upstream's `Filter` + `FilterMode`, saved by `FilterWithFuzzyMode`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct StorageFilter {
+    entries: Vec<String>,
+    mode: StorageFilterMode,
+    /// Whether entries match by item id only (upstream's `FilterWithFuzzyMode`
+    /// `fm` normalizer).
+    fuzzy: bool,
+}
+
+impl StorageFilter {
+    /// A filter reading `entries` under `mode`.
+    pub fn new(entries: Vec<String>, mode: StorageFilterMode) -> Self {
+        StorageFilter {
+            entries,
+            mode,
+            fuzzy: false,
+        }
+    }
+
+    /// The same filter with its fuzzy mode set: on, an entry names every
+    /// damage value and component of its item (upstream's
+    /// `FuzzyModeNormalizer`); off, the entry names the resource key exactly,
+    /// a bare id being the default resource (`id#0#`).
+    pub fn with_fuzzy(mut self, fuzzy: bool) -> Self {
+        self.fuzzy = fuzzy;
+        self
+    }
+
+    /// Whether the filter matches by item id only.
+    pub fn is_fuzzy(&self) -> bool {
+        self.fuzzy
+    }
+
+    /// The entries the filter names.
+    pub fn entries(&self) -> &[String] {
+        &self.entries
+    }
+
+    /// The mode the entries are read under.
+    pub fn mode(&self) -> StorageFilterMode {
+        self.mode
+    }
+
+    /// Whether the filter lets `key` (the port's `id#damage#components`
+    /// resource key) into the storage. An entry equal to the key names exactly
+    /// it; an entry that names only an item id names every damage value and
+    /// component of that item (this port's fuzzy default, as the detector's
+    /// configured-resource lookup records). Under `Allow` only named resources
+    /// pass (an empty allow filter passes nothing, upstream's `Filter.isAllowed`),
+    /// under `Block` everything but them (an empty block filter passes
+    /// everything, upstream's default).
+    pub fn allows(&self, key: &str) -> bool {
+        let listed = self.entries.iter().any(|entry| self.matches(entry, key));
+        match self.mode {
+            StorageFilterMode::Allow => listed,
+            StorageFilterMode::Block => !listed,
+        }
+    }
+
+    /// Whether one filter entry names `key`. Fuzzy mode compares item ids only
+    /// (upstream's `FuzzyModeNormalizer`: a filter entry and a resource of the
+    /// same item match whatever their damage or components). Exact mode
+    /// compares the resource key itself; a bare id names the default resource
+    /// (`id#0#`), the encoding this port's item keys use.
+    fn matches(&self, entry: &str, key: &str) -> bool {
+        if self.fuzzy {
+            let id = key.split('#').next().unwrap_or(key);
+            return entry.split('#').next() == Some(id);
+        }
+        entry == key || (!entry.contains('#') && key == format!("{entry}#0#"))
+    }
+}
+
+/// A storage source's access mode (upstream `api/storage/AccessMode`): which
+/// direction the network may move items through it. The grid still *views* an
+/// extract-only storage's contents, as upstream's enum documents.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AccessMode {
+    /// Insertions and extractions (upstream's default).
+    #[default]
+    InsertExtract,
+    /// Insert-only: the contents stay visible in the grid.
+    Insert,
+    /// Extract-only.
+    Extract,
+}
+
+impl AccessMode {
+    /// The command spelling (`insert_extract`, `insert`, `extract`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AccessMode::InsertExtract => "insert_extract",
+            AccessMode::Insert => "insert",
+            AccessMode::Extract => "extract",
+        }
+    }
+
+    /// A command spelling back into a mode; `None` for an unknown one. The
+    /// hyphen form (`insert-extract`) is accepted for the underscore.
+    pub fn from_name(name: &str) -> Option<Self> {
+        let underscore = name.eq_ignore_ascii_case("insert_extract");
+        let hyphen = name.eq_ignore_ascii_case("insert-extract");
+        if underscore || hyphen {
+            Some(AccessMode::InsertExtract)
+        } else if name.eq_ignore_ascii_case("insert") {
+            Some(AccessMode::Insert)
+        } else if name.eq_ignore_ascii_case("extract") {
+            Some(AccessMode::Extract)
+        } else {
+            None
+        }
+    }
+
+    /// The saved int (upstream `AccessModeSettings`: 0 insert/extract, 1
+    /// insert, 2 extract); an unknown int is upstream's default.
+    pub fn from_saved(value: i32) -> Self {
+        match value {
+            1 => AccessMode::Insert,
+            2 => AccessMode::Extract,
+            _ => AccessMode::InsertExtract,
+        }
+    }
+
+    /// The int this mode saves as (upstream `AccessModeSettings`).
+    pub fn saved(self) -> i32 {
+        match self {
+            AccessMode::InsertExtract => 0,
+            AccessMode::Insert => 1,
+            AccessMode::Extract => 2,
+        }
+    }
+
+    /// Whether the network may insert through this storage.
+    pub fn allows_insert(self) -> bool {
+        self != AccessMode::Extract
+    }
+
+    /// Whether the network may extract from this storage.
+    pub fn allows_extract(self) -> bool {
+        self != AccessMode::Insert
+    }
+}
+
+/// One storage source's configuration (upstream's `StorageConfiguration` +
+/// `FilterWithFuzzyMode` saved fields): access mode, void excess, the insert
+/// and extract priorities and the filter's fuzzy mode. `Default` is upstream's
+/// fresh-block state.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StorageConfig {
+    /// The access mode.
+    pub access: AccessMode,
+    /// Whether the excess an ALLOW filter cannot store is destroyed.
+    pub void_excess: bool,
+    /// The insert priority (higher is filled first).
+    pub insert_priority: i32,
+    /// The extract priority (higher is emptied first).
+    pub extract_priority: i32,
+    /// Whether the filter matches by item id only.
+    pub fuzzy: bool,
+}
+
+impl StorageConfig {
+    /// The same disk carrying this configuration.
+    pub fn apply<T: Stored>(self, disk: Disk<T>) -> Disk<T> {
+        disk.with_access(self.access)
+            .with_void_excess(self.void_excess)
+            .with_priority(self.insert_priority, self.extract_priority)
+            .with_fuzzy(self.fuzzy)
+    }
 }
 
 /// The detector's charge in FE per tick (upstream `DefaultEnergyUsage.DETECTOR`).
@@ -290,6 +625,13 @@ pub enum Kind {
     StorageBlock,
     Detector,
     StorageMonitor,
+    PortableGrid,
+    /// The crafting grid (slice 27): a network grid whose menu carries a 3x3
+    /// crafting matrix and a result slot beside the view.
+    CraftingGrid,
+    /// The pattern grid (slice 28): a network grid whose menu encodes a
+    /// crafting pattern from its 3x3 matrix.
+    PatternGrid,
 }
 
 impl Kind {
@@ -309,6 +651,9 @@ impl Kind {
             Kind::StorageBlock => STORAGE_BLOCK_IDS[0],
             Kind::Detector => DETECTOR_ID,
             Kind::StorageMonitor => STORAGE_MONITOR_ID,
+            Kind::PortableGrid => "refinedstorage:portable_grid",
+            Kind::CraftingGrid => "refinedstorage:crafting_grid",
+            Kind::PatternGrid => "refinedstorage:pattern_grid",
         }
     }
 
@@ -327,9 +672,30 @@ impl Kind {
             Kind::Relay,
             Kind::Detector,
             Kind::StorageMonitor,
+            Kind::PortableGrid,
+            Kind::CraftingGrid,
+            Kind::PatternGrid,
         ]
         .into_iter()
         .find(|kind| kind.block_id() == block)
+        .or_else(|| DYED_CONTROLLERS.contains(&block).then_some(Kind::Controller))
+        .or_else(|| {
+            DYED_CABLES
+                .iter()
+                .any(|(id, _)| *id == block)
+                .then_some(Kind::Cable)
+        })
+        .or_else(|| DYED_GRIDS.contains(&block).then_some(Kind::Grid))
+        .or_else(|| {
+            DYED_CRAFTING_GRIDS
+                .contains(&block)
+                .then_some(Kind::CraftingGrid)
+        })
+        .or_else(|| {
+            DYED_PATTERN_GRIDS
+                .contains(&block)
+                .then_some(Kind::PatternGrid)
+        })
         .or_else(|| {
             STORAGE_BLOCK_IDS
                 .contains(&block)
@@ -346,6 +712,9 @@ impl Kind {
             Kind::Interface => Some("Interface"),
             Kind::Detector => Some("Detector"),
             Kind::StorageMonitor => Some("Storage monitor"),
+            Kind::PortableGrid => Some("Portable Grid"),
+            Kind::CraftingGrid => Some("Crafting Grid"),
+            Kind::PatternGrid => Some("Pattern Grid"),
             _ => None,
         }
     }
@@ -441,6 +810,11 @@ pub struct Node {
     /// `Some` for a block that joins through every face **except** this one
     /// (upstream's `RelayInputConnectionStrategy`), `None` for every other node.
     pub except: Option<Face>,
+    /// `Some(dye)` for a dyed cable; `None` for every other block, including
+    /// the default gray cable, which connects to every colour (upstream's
+    /// `ColoredConnectionStrategy`: two dyed cables join only when they share
+    /// a colour, and the default colour always accepts).
+    pub color: Option<&'static str>,
 }
 
 impl Node {
@@ -450,6 +824,7 @@ impl Node {
             kind,
             face: None,
             except: None,
+            color: None,
         }
     }
 
@@ -459,6 +834,7 @@ impl Node {
             kind,
             face: Some(face),
             except: None,
+            color: None,
         }
     }
 
@@ -469,7 +845,16 @@ impl Node {
             kind,
             face: None,
             except: Some(face),
+            color: None,
         }
+    }
+
+    /// The same node, dyed: a cable of `color` (upstream's `ColoredConnectionStrategy`,
+    /// whose `colorsAllowConnecting` refuses a differently dyed neighbour
+    /// unless one of the two is the default colour).
+    pub fn colored(mut self, color: &'static str) -> Self {
+        self.color = Some(color);
+        self
     }
 }
 
@@ -482,7 +867,7 @@ fn offset(from: [i32; 3], to: [i32; 3]) -> [i32; 3] {
 /// except a wireless transmitter, which joins through its facing side only and
 /// then only when the neighbour on that side is the one asking (upstream's
 /// `canAcceptIncomingConnection`: `incomingDirection == myDirection`).
-fn links(from: Node, to: Node, step: [i32; 3]) -> bool {
+pub fn links(from: Node, to: Node, step: [i32; 3]) -> bool {
     let back = [-step[0], -step[1], -step[2]];
     let leaves = match from.face {
         Some(face) => face.offset() == step,
@@ -492,7 +877,13 @@ fn links(from: Node, to: Node, step: [i32; 3]) -> bool {
         Some(face) => face.offset() == back,
         None => to.except.is_none_or(|face| face.offset() != back),
     };
-    leaves && arrives
+    // Two dyed cables of different colours do not join; the default colour
+    // (no colour) joins every one (upstream's `colorsAllowConnecting`).
+    let colors = match (from.color, to.color) {
+        (Some(a), Some(b)) => a == b,
+        _ => true,
+    };
+    leaves && arrives && colors
 }
 
 /// The nodes a position contributes to a flood fill. A single node and an
@@ -1090,6 +1481,18 @@ pub fn upgraded_disk<T: Stored>(source: &Disk<T>, to_disk: &str) -> Option<Disk<
 pub struct Disk<T> {
     capacity: DiskCapacity,
     entries: Vec<T>,
+    /// The filter of the storage source this disk stands for (a storage
+    /// block's saved one): nothing blocked by default, and it never travels
+    /// with the disk's saved contents.
+    filter: StorageFilter,
+    /// The access mode of the storage source this disk stands for.
+    access: AccessMode,
+    /// Whether an ALLOW filter's excess is destroyed instead of refused.
+    void_excess: bool,
+    /// The insert priority (higher is filled first).
+    insert_priority: i32,
+    /// The extract priority (higher is emptied first).
+    extract_priority: i32,
 }
 
 impl<T: Stored> Disk<T> {
@@ -1098,6 +1501,11 @@ impl<T: Stored> Disk<T> {
         Disk {
             capacity: DiskCapacity::Items(capacity),
             entries: Vec::new(),
+            filter: StorageFilter::default(),
+            access: AccessMode::default(),
+            void_excess: false,
+            insert_priority: 0,
+            extract_priority: 0,
         }
     }
 
@@ -1106,6 +1514,11 @@ impl<T: Stored> Disk<T> {
         Disk {
             capacity: DiskCapacity::Unlimited,
             entries: Vec::new(),
+            filter: StorageFilter::default(),
+            access: AccessMode::default(),
+            void_excess: false,
+            insert_priority: 0,
+            extract_priority: 0,
         }
     }
 
@@ -1116,12 +1529,70 @@ impl<T: Stored> Disk<T> {
         Disk {
             capacity,
             entries: Vec::new(),
+            filter: StorageFilter::default(),
+            access: AccessMode::default(),
+            void_excess: false,
+            insert_priority: 0,
+            extract_priority: 0,
         }
     }
 
     /// The disk's capacity.
     pub fn capacity(&self) -> DiskCapacity {
         self.capacity
+    }
+
+    /// The storage source's filter (a storage block's saved one). It is never
+    /// saved with the disk's contents - it belongs to the block the disk stands
+    /// for, not to the items the disk holds.
+    pub fn with_filter(mut self, filter: StorageFilter) -> Self {
+        self.filter = filter;
+        self
+    }
+
+    /// The storage source's access mode.
+    pub fn access(&self) -> AccessMode {
+        self.access
+    }
+
+    /// The same disk under `access`.
+    pub fn with_access(mut self, access: AccessMode) -> Self {
+        self.access = access;
+        self
+    }
+
+    /// Whether this storage voids an ALLOW filter's excess.
+    pub fn void_excess(&self) -> bool {
+        self.void_excess
+    }
+
+    /// The same disk with void excess set.
+    pub fn with_void_excess(mut self, void_excess: bool) -> Self {
+        self.void_excess = void_excess;
+        self
+    }
+
+    /// The insert priority.
+    pub fn insert_priority(&self) -> i32 {
+        self.insert_priority
+    }
+
+    /// The extract priority.
+    pub fn extract_priority(&self) -> i32 {
+        self.extract_priority
+    }
+
+    /// The same disk under the two priorities.
+    pub fn with_priority(mut self, insert: i32, extract: i32) -> Self {
+        self.insert_priority = insert;
+        self.extract_priority = extract;
+        self
+    }
+
+    /// The same disk whose filter matches fuzzily (by item id) or exactly.
+    pub fn with_fuzzy(mut self, fuzzy: bool) -> Self {
+        self.filter = self.filter.with_fuzzy(fuzzy);
+        self
     }
 
     /// Everything the disk holds, one entry per resource, in insertion order.
@@ -1262,29 +1733,70 @@ impl<T: Stored> Disk<T> {
 /// Insert into the first disk that can take the whole stack, answering what it
 /// could not take (`None` when it took every item). A disk takes a whole stack
 /// or nothing, so a network never spreads one stack over two disks (upstream
-/// inserts into one storage at a time).
+/// inserts into one storage at a time). The walk follows the insert priorities
+/// and each disk's access mode, and an ALLOW filter's void excess destroys what
+/// its storage cannot hold.
 pub fn insert<T: Stored>(disks: &mut [Disk<T>], stack: T) -> Option<T> {
     let count = stack.count();
     if count == 0 {
         return None;
     }
     let key = stack.key();
-    for disk in disks {
-        if disk.free() < u64::from(count) || !disk.fits(&key) {
+    for index in insert_order(disks) {
+        let disk = &mut disks[index];
+        if !disk.access.allows_insert() || !disk.filter.allows(&key) {
             continue;
         }
-        let taken = disk.insert(stack.clone());
-        return (taken < count).then(|| stack.with_count(count - taken));
+        if disk.has_room(&key, count) {
+            let taken = disk.insert(stack.clone());
+            return (taken < count).then(|| stack.with_count(count - taken));
+        }
+        // Upstream's void excess (`AbstractConfiguredProxyStorage`): under an
+        // ALLOW filter, what this storage cannot hold is destroyed instead of
+        // reported back, and the composite stops at this storage.
+        if disk.voids_excess() {
+            let _ = disk.insert(stack.clone());
+            return None;
+        }
     }
     Some(stack)
 }
 
+/// The order insertion walks: the highest insert priority first, the slice's
+/// own order among equals. It is an index order, never a re-sort of the slice:
+/// every disk list is paired with another slice (the write-back segments), so
+/// positions must not move.
+fn insert_order<T>(disks: &[Disk<T>]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..disks.len()).collect();
+    order.sort_by_key(|&index| std::cmp::Reverse(disks[index].insert_priority));
+    order
+}
+
+/// The order extraction walks: the highest extract priority first.
+fn extract_order<T>(disks: &[Disk<T>]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..disks.len()).collect();
+    order.sort_by_key(|&index| std::cmp::Reverse(disks[index].extract_priority));
+    order
+}
+
 impl<T: Stored> Disk<T> {
-    /// Whether the disk can hold more of `key`: it already does, or it has
-    /// room for a new resource (one entry per disk resource, so a disk that
-    /// holds `NETWORK` resources does not accept another).
+    /// Whether the disk can hold `count` more of `key`: enough room, and it
+    /// already does or can start tracking the resource (one entry per disk
+    /// resource, so a disk that holds `MAX_RESOURCES` resources does not accept
+    /// another).
+    fn has_room(&self, key: &str, count: u32) -> bool {
+        self.free() >= u64::from(count) && self.fits(key)
+    }
+
+    /// Whether the disk can hold more of `key`: it already does or has room for
+    /// a new resource.
     fn fits(&self, key: &str) -> bool {
         self.entries.iter().any(|entry| entry.key() == key) || self.entries.len() < MAX_RESOURCES
+    }
+
+    /// Upstream's void-excess rule: only an ALLOW filter's excess is destroyed.
+    fn voids_excess(&self) -> bool {
+        self.void_excess && self.filter.mode() == StorageFilterMode::Allow
     }
 }
 
@@ -1292,13 +1804,18 @@ impl<T: Stored> Disk<T> {
 /// entries a menu can show, and keeps a disk's item component small).
 pub const MAX_RESOURCES: usize = 256;
 
-/// Take up to `want` of `key` from the disks, answering the stack taken.
+/// Take up to `want` of `key` from the disks, answering the stack taken. The
+/// walk follows the extract priorities and each disk's access mode.
 pub fn extract<T: Stored>(disks: &mut [Disk<T>], key: &str, want: u32) -> Option<T> {
     let mut left = want;
     let mut taken: Option<T> = None;
-    for disk in disks {
+    for index in extract_order(disks) {
         if left == 0 {
             break;
+        }
+        let disk = &mut disks[index];
+        if !disk.access.allows_extract() {
+            continue;
         }
         if let Some(part) = disk.extract(key, left) {
             left -= part.count();
@@ -1438,6 +1955,389 @@ pub fn matches(key: &str, search: &str) -> bool {
     search.is_empty() || key.to_ascii_lowercase().contains(&search)
 }
 
+/// One comparison a count term carries (`>5`, `>=5`, `<5`, `<=5`, `=5`;
+/// upstream's unary count filter).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CountOp {
+    /// More than the wanted amount (`>`).
+    More,
+    /// At least the wanted amount (`>=`).
+    AtLeast,
+    /// Fewer than the wanted amount (`<`).
+    Less,
+    /// At most the wanted amount (`<=`).
+    AtMost,
+    /// Exactly the wanted amount (`=`).
+    Exactly,
+}
+
+impl CountOp {
+    fn holds(self, actual: u32, wanted: u32) -> bool {
+        match self {
+            CountOp::More => actual > wanted,
+            CountOp::AtLeast => actual >= wanted,
+            CountOp::Less => actual < wanted,
+            CountOp::AtMost => actual <= wanted,
+            CountOp::Exactly => actual == wanted,
+        }
+    }
+}
+
+/// A parsed grid search query (upstream `GridQueryParser`): a boolean query
+/// over a resource's id, its aggregated amount and its item tags.
+///
+/// The language is upstream's: literals are case-insensitive substrings,
+/// adjacent terms are an implicit AND, `&&` binds tighter than `||`, `!`
+/// negates, `@mod` names the mod, `#tag` a tag, `>n`/`>=n`/`<n`/`<=n`/`=n` the
+/// amount, quotes keep a whole literal, and parentheses group. `$tooltip` is
+/// parsed but never matches: no server-side tooltip source exists at this pin
+/// (`blocked(no-server-tooltip)`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Query {
+    node: Option<Expr>,
+}
+
+/// The parsed shape of a query.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Expr {
+    Literal(String),
+    Mod(String),
+    Tag(String),
+    Tooltip(String),
+    Count(CountOp, u32),
+    Not(Box<Expr>),
+    And(Vec<Expr>),
+    Or(Vec<Expr>),
+}
+
+impl Expr {
+    fn matches(&self, key: &str, amount: u32, tag_names: &impl Fn(&str) -> Vec<String>) -> bool {
+        match self {
+            Expr::Literal(text) => matches(key, text),
+            Expr::Mod(text) => matches(key.split(':').next().unwrap_or(key), text),
+            // Upstream's attribute match is a substring of every tag name, not
+            // an exact membership (`#water` matches `underwater`).
+            Expr::Tag(text) => tag_names(key).iter().any(|name| matches(name, text)),
+            // No server-side tooltip source at this pin.
+            Expr::Tooltip(_) => false,
+            Expr::Count(op, wanted) => op.holds(amount, *wanted),
+            Expr::Not(inner) => !inner.matches(key, amount, tag_names),
+            Expr::And(nodes) => nodes
+                .iter()
+                .all(|node| node.matches(key, amount, tag_names)),
+            Expr::Or(nodes) => nodes
+                .iter()
+                .any(|node| node.matches(key, amount, tag_names)),
+        }
+    }
+}
+
+impl Query {
+    /// Parses upstream's grid query language. An empty query lists everything;
+    /// text the language does not name stays a literal (upstream refuses it).
+    pub fn parse(text: &str) -> Self {
+        Query {
+            node: Parser {
+                tokens: tokens(text),
+                at: 0,
+            }
+            .expression(),
+        }
+    }
+
+    /// Whether a resource matches: `key` is its id, `amount` its network
+    /// total, and `tag_names` answers the names of the item tags it is in.
+    pub fn matches(&self, key: &str, amount: u32, tag_names: impl Fn(&str) -> Vec<String>) -> bool {
+        match &self.node {
+            None => true,
+            Some(node) => node.matches(key, amount, &tag_names),
+        }
+    }
+}
+
+/// One lexed query token (upstream's `TokenType` set).
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Token {
+    Word(String),
+    Quoted(String),
+    Number(u32),
+    Op(Op),
+    And,
+    Or,
+    Open,
+    Close,
+}
+
+/// A one-character (or two-character) operator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Op {
+    Not,
+    At,
+    Hash,
+    Dollar,
+    More,
+    AtLeast,
+    Less,
+    AtMost,
+    Exactly,
+}
+
+impl Op {
+    fn text(self) -> &'static str {
+        match self {
+            Op::Not => "!",
+            Op::At => "@",
+            Op::Hash => "#",
+            Op::Dollar => "$",
+            Op::More => ">",
+            Op::AtLeast => ">=",
+            Op::Less => "<",
+            Op::AtMost => "<=",
+            Op::Exactly => "=",
+        }
+    }
+}
+
+/// Whether a character is part of a bare word. Upstream allows letters,
+/// digits, `_` and `/`; this port also takes `:`, `.` and `-` so a full id
+/// (`minecraft:gold_ingot`) is one literal instead of a lexer error.
+fn is_word_char(character: char) -> bool {
+    character == '_'
+        || character == '/'
+        || character == ':'
+        || character == '.'
+        || character == '-'
+        || character.is_alphanumeric()
+}
+
+/// Splits a query into tokens (upstream's `Lexer`).
+fn tokens(text: &str) -> Vec<Token> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut tokens = Vec::new();
+    let mut at = 0;
+    while at < chars.len() {
+        let current = chars[at];
+        match current {
+            ' ' | '\t' | '\r' | '\n' => at += 1,
+            '"' => {
+                at += 1;
+                let start = at;
+                while at < chars.len() && chars[at] != '"' {
+                    at += 1;
+                }
+                tokens.push(Token::Quoted(chars[start..at].iter().collect()));
+                if at < chars.len() {
+                    at += 1;
+                }
+            }
+            '(' => {
+                tokens.push(Token::Open);
+                at += 1;
+            }
+            ')' => {
+                tokens.push(Token::Close);
+                at += 1;
+            }
+            '&' if chars.get(at + 1) == Some(&'&') => {
+                tokens.push(Token::And);
+                at += 2;
+            }
+            '|' if chars.get(at + 1) == Some(&'|') => {
+                tokens.push(Token::Or);
+                at += 2;
+            }
+            '!' => {
+                tokens.push(Token::Op(Op::Not));
+                at += 1;
+            }
+            '@' => {
+                tokens.push(Token::Op(Op::At));
+                at += 1;
+            }
+            '#' => {
+                tokens.push(Token::Op(Op::Hash));
+                at += 1;
+            }
+            '$' => {
+                tokens.push(Token::Op(Op::Dollar));
+                at += 1;
+            }
+            '>' => {
+                if chars.get(at + 1) == Some(&'=') {
+                    tokens.push(Token::Op(Op::AtLeast));
+                    at += 2;
+                } else {
+                    tokens.push(Token::Op(Op::More));
+                    at += 1;
+                }
+            }
+            '<' => {
+                if chars.get(at + 1) == Some(&'=') {
+                    tokens.push(Token::Op(Op::AtMost));
+                    at += 2;
+                } else {
+                    tokens.push(Token::Op(Op::Less));
+                    at += 1;
+                }
+            }
+            '=' => {
+                tokens.push(Token::Op(Op::Exactly));
+                at += 1;
+            }
+            character if character.is_ascii_digit() => {
+                let start = at;
+                while at < chars.len() && chars[at].is_ascii_digit() {
+                    at += 1;
+                }
+                if at < chars.len() && is_word_char(chars[at]) {
+                    // A number running into an identifier is one word
+                    // (`1k_storage_disk`), as upstream's lexer decides it.
+                    while at < chars.len() && is_word_char(chars[at]) {
+                        at += 1;
+                    }
+                    tokens.push(Token::Word(chars[start..at].iter().collect()));
+                } else {
+                    let digits: String = chars[start..at].iter().collect();
+                    match digits.parse() {
+                        Ok(number) => tokens.push(Token::Number(number)),
+                        Err(_) => tokens.push(Token::Word(digits)),
+                    }
+                }
+            }
+            character if is_word_char(character) => {
+                let start = at;
+                while at < chars.len() && is_word_char(chars[at]) {
+                    at += 1;
+                }
+                tokens.push(Token::Word(chars[start..at].iter().collect()));
+            }
+            character => {
+                // An unmapped character is kept as its own literal.
+                tokens.push(Token::Word(character.to_string()));
+                at += 1;
+            }
+        }
+    }
+    tokens
+}
+
+/// A recursive-descent parser over the tokens: `||` is the loosest operator,
+/// `&&` and adjacency bind tighter, and a unary operator binds tightest
+/// (upstream's `Parser` with its operator precedence mappings).
+struct Parser {
+    tokens: Vec<Token>,
+    at: usize,
+}
+
+impl Parser {
+    fn peek(&self) -> Option<&Token> {
+        self.tokens.get(self.at)
+    }
+
+    fn starts_term(token: &Token) -> bool {
+        matches!(
+            token,
+            Token::Word(_) | Token::Quoted(_) | Token::Number(_) | Token::Op(_) | Token::Open
+        )
+    }
+
+    fn expression(&mut self) -> Option<Expr> {
+        let mut branches = vec![self.conjunction()?];
+        while self.peek() == Some(&Token::Or) {
+            self.at += 1;
+            if let Some(branch) = self.conjunction() {
+                branches.push(branch);
+            }
+        }
+        Some(if branches.len() == 1 {
+            branches.remove(0)
+        } else {
+            Expr::Or(branches)
+        })
+    }
+
+    fn conjunction(&mut self) -> Option<Expr> {
+        let mut terms = vec![self.term()?];
+        loop {
+            match self.peek() {
+                Some(Token::And) => self.at += 1,
+                Some(token) if Self::starts_term(token) => {}
+                _ => break,
+            }
+            if let Some(term) = self.term() {
+                terms.push(term);
+            }
+        }
+        Some(if terms.len() == 1 {
+            terms.remove(0)
+        } else {
+            Expr::And(terms)
+        })
+    }
+
+    fn term(&mut self) -> Option<Expr> {
+        match self.peek()?.clone() {
+            Token::Op(Op::Not) => {
+                self.at += 1;
+                Some(match self.term() {
+                    Some(inner) => Expr::Not(Box::new(inner)),
+                    None => Expr::Literal(Op::Not.text().to_owned()),
+                })
+            }
+            Token::Op(op @ (Op::At | Op::Hash | Op::Dollar)) => {
+                self.at += 1;
+                match self.peek() {
+                    Some(Token::Word(text)) | Some(Token::Quoted(text)) => {
+                        let text = text.clone();
+                        self.at += 1;
+                        Some(match op {
+                            Op::At => Expr::Mod(text),
+                            Op::Hash => Expr::Tag(text),
+                            _ => Expr::Tooltip(text),
+                        })
+                    }
+                    _ => Some(Expr::Literal(op.text().to_owned())),
+                }
+            }
+            Token::Op(op @ (Op::More | Op::AtLeast | Op::Less | Op::AtMost | Op::Exactly)) => {
+                self.at += 1;
+                match self.peek() {
+                    Some(Token::Number(wanted)) => {
+                        let wanted = *wanted;
+                        self.at += 1;
+                        let comparison = match op {
+                            Op::More => CountOp::More,
+                            Op::AtLeast => CountOp::AtLeast,
+                            Op::Less => CountOp::Less,
+                            Op::AtMost => CountOp::AtMost,
+                            _ => CountOp::Exactly,
+                        };
+                        Some(Expr::Count(comparison, wanted))
+                    }
+                    _ => Some(Expr::Literal(op.text().to_owned())),
+                }
+            }
+            Token::Open => {
+                self.at += 1;
+                let inner = self.expression();
+                if self.peek() == Some(&Token::Close) {
+                    self.at += 1;
+                }
+                inner
+            }
+            Token::Word(text) | Token::Quoted(text) => {
+                self.at += 1;
+                Some(Expr::Literal(text))
+            }
+            Token::Number(number) => {
+                self.at += 1;
+                Some(Expr::Literal(number.to_string()))
+            }
+            Token::Close | Token::And | Token::Or => None,
+        }
+    }
+}
+
 /// The grid's view of the network: one entry per matching resource, sorted by
 /// amount ascending and then by identity (upstream's default grid sorting is
 /// quantity, ascending), each entry capped to one stack so it fits a menu
@@ -1449,7 +2349,7 @@ pub fn view<T: Stored>(
     slots: usize,
     max_stack: impl Fn(&T) -> u32,
 ) -> Vec<T> {
-    view_with(disks, &[], search, slots, max_stack)
+    view_with(disks, &[], search, slots, max_stack, |_| Vec::new())
 }
 
 /// The grid's view of the network once other grids' promises are set aside:
@@ -1459,16 +2359,22 @@ pub fn view<T: Stored>(
 /// this two grids both show the last ten diamonds and both players take them.
 /// A grid passes the stacks the other open grids are showing; the total shown
 /// across grids therefore never exceeds what the disks hold.
+///
+/// `tag_names` answers, for a resource key, the names of the item tags it is
+/// in; the search's `#tag` terms are matched against them (the game half of
+/// the query, `runtime::Query`).
 pub fn view_with<T: Stored>(
     disks: &[Disk<T>],
     held: &[(String, u32)],
     search: &str,
     slots: usize,
     max_stack: impl Fn(&T) -> u32,
+    tag_names: impl Fn(&str) -> Vec<String>,
 ) -> Vec<T> {
+    let query = Query::parse(search);
     let mut entries: Vec<T> = aggregate(disks)
         .into_iter()
-        .filter(|entry| matches(&entry.key(), search))
+        .filter(|entry| query.matches(&entry.key(), entry.count(), &tag_names))
         .filter_map(|entry| {
             let promised: u32 = held
                 .iter()
@@ -1501,6 +2407,10 @@ pub fn view_with<T: Stored>(
 pub enum Place {
     /// The grid block at a position.
     Grid([i32; 3]),
+    /// The crafting grid block at a position (its menu's view).
+    CraftingGrid([i32; 3]),
+    /// The pattern grid block at a position (its menu's view).
+    PatternGrid([i32; 3]),
     /// A wireless grid's open menu: its player and window id.
     Wireless { player: u128, window: i32 },
 }
@@ -1873,6 +2783,10 @@ pub const CABLE_USAGE: u32 = 0;
 /// What a grid charges per tick it works (upstream `DefaultEnergyUsage.GRID`).
 pub const GRID_USAGE: u32 = 10;
 
+/// The crafting grid's charge per tick: upstream
+/// `DefaultEnergyUsage.CRAFTING_GRID` (14), the same as the pattern grid's.
+pub const CRAFTING_GRID_USAGE: u32 = 14;
+
 /// What a disk drive charges per tick, plus [`DISK_DRIVE_PER_DISK_USAGE`] for
 /// each disk in it (upstream `DISK_DRIVE` and `DISK_DRIVE_PER_DISK`).
 pub const DISK_DRIVE_USAGE: u32 = 10;
@@ -1932,6 +2846,8 @@ pub fn usage(kind: Kind, fit: Fit, disks: u32) -> u32 {
         Kind::Controller => CONTROLLER_USAGE,
         Kind::Cable => CABLE_USAGE,
         Kind::Grid => GRID_USAGE,
+        Kind::CraftingGrid => CRAFTING_GRID_USAGE,
+        Kind::PatternGrid => PATTERN_GRID_USAGE,
         Kind::DiskDrive => DISK_DRIVE_USAGE + DISK_DRIVE_PER_DISK_USAGE * disks,
         Kind::WirelessTransmitter => {
             let range = if fit.creative_range {
@@ -1966,6 +2882,9 @@ pub fn usage(kind: Kind, fit: Fit, disks: u32) -> u32 {
         // The monitor is an always-on network node: 4 FE/tick upstream
         // (`DefaultEnergyUsage.STORAGE_MONITOR`), independent of upgrades.
         Kind::StorageMonitor => STORAGE_MONITOR_USAGE,
+        // A portable grid has no per-tick charge: it pays per use from its
+        // own buffer (`charge_portable_item`/`charge_portable_block`).
+        Kind::PortableGrid => 0,
     }
 }
 
@@ -2038,6 +2957,17 @@ impl EnergyType {
     }
 }
 
+/// The `energy_type` value a controller's block must be written with, or
+/// `None` when it already carries it: the level its buffer is at, compared with
+/// the state read back from the block itself. A controller replaced at the same
+/// position (a break and a re-place, or another colour) starts at its default
+/// state, so a remembered last-written level would leave it showing `off` while
+/// its network holds energy - the state, not a cache, is the truth.
+pub fn energy_property(current: Option<&str>, stored: u32, capacity: u32) -> Option<&'static str> {
+    let level = EnergyType::of(stored, capacity).property();
+    (current != Some(level)).then_some(level)
+}
+
 /// A network's whole buffer: what each of its controllers holds. A controller
 /// with no energy still counts as a controller (the network is structurally
 /// online), so the sum, not the count, is what gates every node.
@@ -2092,6 +3022,122 @@ pub fn charge_item(stored: u32, used: WirelessUse) -> Result<u32, Refusal> {
         .ok_or(Refusal::NoItemEnergy { stored, cost })
 }
 
+// --- the portable grid (slice 26) -----------------------------------------
+
+/// The portable grid's buffer capacity: upstream
+/// `DefaultEnergyUsage.PORTABLE_GRID_CAPACITY`.
+pub const PORTABLE_GRID_CAPACITY: u32 = 1000;
+
+/// What opening the portable grid's view costs: upstream
+/// `DefaultEnergyUsage.PORTABLE_GRID_OPEN`.
+pub const PORTABLE_GRID_OPEN: u32 = 5;
+
+/// What a deposit through the portable grid costs: upstream
+/// `DefaultEnergyUsage.PORTABLE_GRID_INSERT`.
+pub const PORTABLE_GRID_INSERT: u32 = 5;
+
+/// What a withdrawal through the portable grid costs: upstream
+/// `DefaultEnergyUsage.PORTABLE_GRID_EXTRACT`.
+pub const PORTABLE_GRID_EXTRACT: u32 = 5;
+
+/// The portable grid's view slots: the 9×6 menu minus the one disk slot.
+pub const PORTABLE_VIEW_SLOTS: usize = GRID_SLOTS - 1;
+
+/// What a portable grid's buffer pays for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PortableUse {
+    /// Opening the grid's view.
+    Open,
+    /// A deposit from the player into the disk.
+    Insert,
+    /// A withdrawal from the disk to the player.
+    Extract,
+}
+
+impl PortableUse {
+    /// What this use costs: the reference's three constants.
+    pub fn cost(self) -> u32 {
+        match self {
+            PortableUse::Open => PORTABLE_GRID_OPEN,
+            PortableUse::Insert => PORTABLE_GRID_INSERT,
+            PortableUse::Extract => PORTABLE_GRID_EXTRACT,
+        }
+    }
+}
+
+/// The portable grid item's buffer after `used` is paid for, or a refusal that
+/// names the *item's* energy.
+pub fn charge_portable_item(stored: u32, used: PortableUse) -> Result<u32, Refusal> {
+    let cost = used.cost();
+    Energy::new(stored, cost)
+        .draw()
+        .ok_or(Refusal::NoItemEnergy { stored, cost })
+}
+
+/// The portable grid block's buffer after `used` is paid for, or a refusal that
+/// names the *block's* energy.
+pub fn charge_portable_block(stored: u32, used: PortableUse) -> Result<u32, Refusal> {
+    let cost = used.cost();
+    Energy::new(stored, cost).draw().ok_or(Refusal::NoEnergy {
+        stored,
+        usage: cost,
+    })
+}
+
+/// Whether a portable grid works: upstream's `PortableGrid.isGridActive` - a
+/// disk to store in, and energy to use it (`isEnergyRequired` is always true
+/// here, the port's no-config gap).
+pub fn portable_active(has_disk: bool, stored: u32) -> bool {
+    has_disk && stored > 0
+}
+
+/// What a click holds, as the portable grid's one disk slot cares: whether it
+/// is a storage disk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Held {
+    /// An empty hand or cursor.
+    Empty,
+    /// A storage disk.
+    Disk,
+    /// Anything else.
+    Other,
+}
+
+/// What a click on the portable grid's disk slot does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DiskSlotPlan {
+    /// Leave both the slot and the player alone.
+    Nothing,
+    /// Move the held disk into the empty slot.
+    Put,
+    /// Move the slot's disk to the player.
+    Take,
+    /// The slot is no place for what is held.
+    Refuse,
+}
+
+/// The disk slot's rule: one storage disk, nothing else, and a quick-move
+/// always takes it out.
+pub fn disk_slot_plan(slot_has_disk: bool, held: Held, quick_move: bool) -> DiskSlotPlan {
+    if slot_has_disk {
+        return if quick_move || held == Held::Empty {
+            DiskSlotPlan::Take
+        } else {
+            DiskSlotPlan::Refuse
+        };
+    }
+    match held {
+        Held::Disk => DiskSlotPlan::Put,
+        Held::Empty | Held::Other => DiskSlotPlan::Nothing,
+    }
+}
+
+/// Whether `item_id` is a storage disk (any size, the creative one included):
+/// the only thing the portable grid's disk slot takes.
+pub fn is_storage_disk(item_id: &str) -> bool {
+    disk_capacity(item_id).is_some()
+}
+
 // --- a broken block's own slots on its item (slice 10) ---------------------
 
 /// A machine's filter entries: upstream's `ResourceContainerImpl.createForFilter`
@@ -2143,6 +3189,15 @@ impl Kind {
             // The monitor's configured resource is saved NBT too (slice 20);
             // its GUI filter slot is not part of this port's machine shape.
             Kind::StorageMonitor => 0,
+            // The portable grid's disk lives in a saved component (the item)
+            // or saved data (the block), not a container of slots.
+            Kind::PortableGrid => 0,
+            // The crafting grid's matrix is saved NBT on its block entity and
+            // its view is the menu's; it registers no block container (slice 27).
+            Kind::CraftingGrid => 0,
+            // The pattern grid's matrix and pattern slots are the block's and
+            // the menu's; nothing rides on its item (slice 28).
+            Kind::PatternGrid => 0,
         }
     }
 }
@@ -2281,6 +3336,537 @@ pub fn may_mutate_network(level: u8) -> bool {
     level >= MUTATING_COMMAND_LEVEL
 }
 
+// --- the crafting grid (slice 27) -----------------------------------------
+
+/// The crafting grid's 3x3 matrix: the menu's first nine slots (upstream
+/// `RecipeMatrixContainer` of three by three).
+pub const CRAFTING_MATRIX: usize = 9;
+
+/// The result slot, right after the matrix (upstream's
+/// `CraftingGridResultSlot`).
+pub const CRAFTING_RESULT: usize = CRAFTING_MATRIX;
+
+/// The view's slots in the crafting grid's menu: the 9x6 panel minus the
+/// matrix and the result (upstream's view is the whole 54).
+pub const CRAFTING_VIEW_SLOTS: usize = GRID_SLOTS - CRAFTING_MATRIX - 1;
+
+/// The menu slot a crafting grid view entry sits in.
+pub fn crafting_view_slot(index: usize) -> usize {
+    CRAFTING_RESULT + 1 + index
+}
+
+/// What a slot of the crafting grid's menu is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CraftSlot {
+    /// A cell of the 3x3 matrix, by row-major index.
+    Matrix(usize),
+    /// The result slot: taking it crafts.
+    Result,
+    /// An entry of the network view.
+    View(usize),
+    /// Beyond the menu's own slots.
+    Outside,
+}
+
+/// What a menu slot is: the matrix first, then the result, then the view.
+pub fn craft_slot(slot: usize) -> CraftSlot {
+    if slot < CRAFTING_MATRIX {
+        CraftSlot::Matrix(slot)
+    } else if slot == CRAFTING_RESULT {
+        CraftSlot::Result
+    } else if slot < GRID_SLOTS {
+        CraftSlot::View(slot - CRAFTING_RESULT - 1)
+    } else {
+        CraftSlot::Outside
+    }
+}
+
+/// Where one craft takes an ingredient from (upstream
+/// `CraftingGridResultSlot.doTake`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CraftTake {
+    /// The matrix cell itself loses one item.
+    Matrix,
+    /// The network loses one item; the matrix cell stays as a template.
+    Network,
+}
+
+/// Where a craft takes one cell's ingredient from: the network when the cell
+/// holds exactly one item and the network holds it, else the cell
+/// (upstream: `count > 1 || !transaction.extract(...)`).
+pub fn craft_take(count: u32, network_has: bool) -> CraftTake {
+    if count > 1 || !network_has {
+        CraftTake::Matrix
+    } else {
+        CraftTake::Network
+    }
+}
+
+/// Where a taken result goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResultTake {
+    /// Onto the cursor, which is empty or holds the same resource with room.
+    Cursor,
+    /// Straight into the player's inventory (a quick move).
+    Inventory,
+    /// Neither: the cursor holds another resource, or no room.
+    Refuse,
+}
+
+/// Where the result goes: a quick move to the inventory, else the cursor when
+/// it is empty or holds the same resource with room, else nowhere (a take that
+/// cannot be placed consumes nothing).
+pub fn result_take(
+    cursor: Option<(&str, u32)>,
+    output: (&str, u32),
+    max: u32,
+    quick: bool,
+) -> ResultTake {
+    if quick {
+        return ResultTake::Inventory;
+    }
+    match cursor {
+        None => ResultTake::Cursor,
+        Some((key, count)) if key == output.0 && count.saturating_add(output.1) <= max => {
+            ResultTake::Cursor
+        }
+        Some(_) => ResultTake::Refuse,
+    }
+}
+
+/// Where a craft's remainder item goes (upstream
+/// `useIngredientWithRemainingItem`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemainderRoute {
+    /// Into the cell it emptied.
+    Slot,
+    /// Merged into the cell that still holds the same resource.
+    Merge,
+    /// Handed to the player: the cell holds something else.
+    Inventory,
+}
+
+/// Where a remainder goes, seen against what the cell holds after the craft.
+pub fn remainder_route(slot_after: Option<&str>, remainder: &str) -> RemainderRoute {
+    match slot_after {
+        None => RemainderRoute::Slot,
+        Some(key) if key == remainder => RemainderRoute::Merge,
+        Some(_) => RemainderRoute::Inventory,
+    }
+}
+
+// --- the pattern grid (slice 28) ------------------------------------------
+
+/// The pattern grid's charge per tick: upstream
+/// `DefaultEnergyUsage.PATTERN_GRID` (14, the crafting grid's own).
+pub const PATTERN_GRID_USAGE: u32 = 14;
+
+/// Which pattern a pattern grid works with (upstream `PatternType`): the
+/// crafting matrix with its matched result, or nine processing inputs and
+/// nine processing outputs. The stonecutter and smithing-table types are
+/// further GUI button modes the pin cannot draw; they are not carried
+/// (recorded deviation).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PatternType {
+    /// The 3x3 matrix and the result it matches.
+    Crafting,
+    /// Nine input cells and nine output cells: a resource list each.
+    Processing,
+}
+
+impl PatternType {
+    /// The type's saved name (upstream's `getSerializedName`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Crafting => "crafting",
+            Self::Processing => "processing",
+        }
+    }
+
+    /// Parse [`PatternType::as_str`]; none for an unknown name.
+    pub fn from_name(text: &str) -> Option<Self> {
+        match text {
+            "crafting" => Some(Self::Crafting),
+            "processing" => Some(Self::Processing),
+            _ => None,
+        }
+    }
+}
+
+/// The pattern grid's 3x3 matrix: the menu's first nine slots (upstream
+/// `PatternGridBlockEntity`'s crafting matrix).
+pub const PATTERN_MATRIX: usize = 9;
+
+/// The result preview slot, right after the matrix (upstream's disabled
+/// crafting result).
+pub const PATTERN_RESULT: usize = PATTERN_MATRIX;
+
+/// The pattern input slot: a pattern item goes here (upstream's
+/// `patternInput`).
+pub const PATTERN_INPUT: usize = PATTERN_RESULT + 1;
+
+/// The pattern output slot: the encoded pattern appears here (upstream's
+/// `PatternOutputContainer`).
+pub const PATTERN_OUTPUT: usize = PATTERN_INPUT + 1;
+
+/// The view's slots in the pattern grid's menu: the 9x6 panel minus the
+/// matrix, the result and the two pattern slots (upstream's view is the whole
+/// 54).
+pub const PATTERN_VIEW_SLOTS: usize = GRID_SLOTS - PATTERN_OUTPUT - 1;
+
+/// The menu slot a pattern grid view entry sits in.
+pub fn pattern_view_slot(index: usize) -> usize {
+    PATTERN_OUTPUT + 1 + index
+}
+
+/// The processing layout's first input cell (upstream's processing input
+/// matrix): nine cells in row-major order.
+pub const PROCESSING_INPUT: usize = 0;
+
+/// The processing layout's first output cell, after the nine inputs.
+pub const PROCESSING_OUTPUT: usize = PROCESSING_INPUT + 9;
+
+/// The pattern input slot in the processing layout.
+pub const PROCESSING_PATTERN_INPUT: usize = PROCESSING_OUTPUT + 9;
+
+/// The pattern output slot in the processing layout.
+pub const PROCESSING_PATTERN_OUTPUT: usize = PROCESSING_PATTERN_INPUT + 1;
+
+/// The view's slots in the processing layout.
+pub const PROCESSING_VIEW_SLOTS: usize = GRID_SLOTS - PROCESSING_PATTERN_OUTPUT - 1;
+
+/// The menu slot a processing grid's view entry sits in.
+pub fn processing_view_slot(index: usize) -> usize {
+    PROCESSING_PATTERN_OUTPUT + 1 + index
+}
+
+/// What a slot of the processing layout's menu is: the nine inputs, the nine
+/// outputs, the pattern input and output, then the view.
+pub fn processing_slot(slot: usize) -> PatternSlot {
+    if slot < PROCESSING_OUTPUT {
+        PatternSlot::ProcessingInput(slot - PROCESSING_INPUT)
+    } else if slot < PROCESSING_PATTERN_INPUT {
+        PatternSlot::ProcessingOutput(slot - PROCESSING_OUTPUT)
+    } else if slot == PROCESSING_PATTERN_INPUT {
+        PatternSlot::Input
+    } else if slot == PROCESSING_PATTERN_OUTPUT {
+        PatternSlot::Output
+    } else if slot < GRID_SLOTS {
+        PatternSlot::View(slot - PROCESSING_PATTERN_OUTPUT - 1)
+    } else {
+        PatternSlot::Outside
+    }
+}
+
+/// What a slot of the pattern grid's menu is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PatternSlot {
+    /// A cell of the crafting 3x3 matrix, by row-major index.
+    Matrix(usize),
+    /// The result preview: the recipe the matrix matches.
+    Result,
+    /// The pattern input slot.
+    Input,
+    /// The pattern output slot.
+    Output,
+    /// An entry of the network view.
+    View(usize),
+    /// A processing input cell, by row-major index.
+    ProcessingInput(usize),
+    /// A processing output cell, by row-major index.
+    ProcessingOutput(usize),
+    /// Beyond the menu's own slots.
+    Outside,
+}
+
+/// What a menu slot is: the matrix first, then the result, the input, the
+/// output, then the view.
+pub fn pattern_slot(slot: usize) -> PatternSlot {
+    if slot < PATTERN_MATRIX {
+        PatternSlot::Matrix(slot)
+    } else if slot == PATTERN_RESULT {
+        PatternSlot::Result
+    } else if slot == PATTERN_INPUT {
+        PatternSlot::Input
+    } else if slot == PATTERN_OUTPUT {
+        PatternSlot::Output
+    } else if slot < GRID_SLOTS {
+        PatternSlot::View(slot - PATTERN_OUTPUT - 1)
+    } else {
+        PatternSlot::Outside
+    }
+}
+
+/// One resource of an encoded pattern: an item id and a count.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PatternCell {
+    /// The item id.
+    pub id: String,
+    /// How many items.
+    pub count: u32,
+}
+
+impl PatternCell {
+    /// A resource: its item id and count.
+    pub fn new(id: impl Into<String>, count: u32) -> Self {
+        PatternCell {
+            id: id.into(),
+            count,
+        }
+    }
+}
+
+/// One filled cell of an encoded pattern's 3x3 input.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PatternEntry {
+    /// The cell index, row-major in the 3x3.
+    pub cell: usize,
+    /// What the cell holds.
+    pub stack: PatternCell,
+}
+
+/// An encoded pattern, as the pattern item carries it: a crafting matrix with
+/// its result, or a processing input list with its output list (upstream
+/// `CraftingPatternState` / `ProcessingPatternState`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EncodedPattern {
+    /// A crafting pattern: the filled matrix cells and the crafted result.
+    Crafting {
+        /// The filled matrix cells, in cell order.
+        input: Vec<PatternEntry>,
+        /// The result the matrix matches.
+        output: PatternCell,
+    },
+    /// A processing pattern: the filled input cells and output cells.
+    Processing {
+        /// The filled input cells, in cell order.
+        input: Vec<PatternEntry>,
+        /// The filled output cells, in cell order.
+        output: Vec<PatternEntry>,
+    },
+}
+
+impl EncodedPattern {
+    /// Encode a 3x3 matrix into a crafting pattern: only filled cells, in
+    /// cell order, each with its id and count; none when the matrix is empty.
+    pub fn encode(matrix: &[Option<PatternCell>], output: PatternCell) -> Option<Self> {
+        let input = filled_cells(matrix, PATTERN_MATRIX);
+        (!input.is_empty()).then_some(Self::Crafting { input, output })
+    }
+
+    /// Encode nine processing inputs and nine outputs: only filled cells, in
+    /// cell order; none unless both sides hold something (upstream
+    /// `createProcessingPattern` refuses an empty input or output).
+    pub fn encode_processing(
+        inputs: &[Option<PatternCell>],
+        outputs: &[Option<PatternCell>],
+    ) -> Option<Self> {
+        let input = filled_cells(inputs, PATTERN_MATRIX);
+        let output = filled_cells(outputs, PATTERN_MATRIX);
+        (!input.is_empty() && !output.is_empty()).then_some(Self::Processing { input, output })
+    }
+
+    /// Which pattern type this is.
+    pub fn pattern_type(&self) -> PatternType {
+        match self {
+            Self::Crafting { .. } => PatternType::Crafting,
+            Self::Processing { .. } => PatternType::Processing,
+        }
+    }
+
+    /// The filled input cells, in cell order.
+    pub fn input(&self) -> &[PatternEntry] {
+        match self {
+            Self::Crafting { input, .. } | Self::Processing { input, .. } => input,
+        }
+    }
+
+    /// The crafting result, none for a processing pattern.
+    pub fn output(&self) -> Option<&PatternCell> {
+        match self {
+            Self::Crafting { output, .. } => Some(output),
+            Self::Processing { .. } => None,
+        }
+    }
+
+    /// The filled output cells, empty for a crafting pattern.
+    pub fn outputs(&self) -> &[PatternEntry] {
+        match self {
+            Self::Crafting { .. } => &[],
+            Self::Processing { output, .. } => output,
+        }
+    }
+
+    /// The input cells this pattern encodes back into: nine cells, the
+    /// filled ones at their indices.
+    pub fn decode_input(&self) -> Vec<Option<PatternCell>> {
+        cells_of(self.input(), PATTERN_MATRIX)
+    }
+
+    /// The output cells this pattern encodes back into: nine cells for a
+    /// processing pattern, none for a crafting one (its result is matched
+    /// from the matrix, not held in a cell).
+    pub fn decode_output(&self) -> Vec<Option<PatternCell>> {
+        match self {
+            Self::Crafting { .. } => Vec::new(),
+            Self::Processing { output, .. } => cells_of(output, PATTERN_MATRIX),
+        }
+    }
+
+    /// One line naming the pattern's inputs and output(s), for the info
+    /// command.
+    pub fn summary(&self) -> String {
+        let inputs = cells_text(self.input());
+        match self {
+            Self::Crafting { output, .. } => format!("{inputs} -> {} x{}", output.id, output.count),
+            Self::Processing { output, .. } => format!("{inputs} -> {}", cells_text(output)),
+        }
+    }
+
+    /// The stable text the pattern item's component carries:
+    /// `crafting|cell=id:count;…|output:count` or
+    /// `processing|cell=id:count;…|cell=id:count;…`.
+    pub fn to_state(&self) -> String {
+        match self {
+            Self::Crafting { input, output } => {
+                let cells = entries_text(input);
+                format!("crafting|{cells}|{}:{}", output.id, output.count)
+            }
+            Self::Processing { input, output } => {
+                let inputs = entries_text(input);
+                let outputs = entries_text(output);
+                format!("processing|{inputs}|{outputs}")
+            }
+        }
+    }
+
+    /// Parse [`EncodedPattern::to_state`]; none for a malformed text.
+    pub fn from_state(state: &str) -> Option<Self> {
+        let mut parts = state.split('|');
+        match parts.next()? {
+            "crafting" => {
+                let input = parse_entries(parts.next()?)?;
+                let output = parse_cell(parts.next()?)?;
+                if parts.next().is_some() {
+                    return None;
+                }
+                (!input.is_empty()).then_some(Self::Crafting { input, output })
+            }
+            "processing" => {
+                let input = parse_entries(parts.next()?)?;
+                let output = parse_entries(parts.next()?)?;
+                if parts.next().is_some() {
+                    return None;
+                }
+                let both = !input.is_empty() && !output.is_empty();
+                both.then_some(Self::Processing { input, output })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The filled cells of `cells` in cell order, each with its id and count.
+fn filled_cells(cells: &[Option<PatternCell>], limit: usize) -> Vec<PatternEntry> {
+    cells
+        .iter()
+        .take(limit)
+        .enumerate()
+        .filter_map(|(cell, stack)| stack.clone().map(|stack| PatternEntry { cell, stack }))
+        .collect()
+}
+
+/// `count` menu cells from entries, the filled ones at their indices.
+fn cells_of(entries: &[PatternEntry], count: usize) -> Vec<Option<PatternCell>> {
+    let mut cells: Vec<Option<PatternCell>> = (0..count).map(|_| None).collect();
+    for entry in entries {
+        if entry.cell < count {
+            cells[entry.cell] = Some(entry.stack.clone());
+        }
+    }
+    cells
+}
+
+/// `id xcount, …` for the info line.
+fn cells_text(entries: &[PatternEntry]) -> String {
+    entries
+        .iter()
+        .map(|entry| format!("{} x{}", entry.stack.id, entry.stack.count))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// `cell=id:count;…` for the state text.
+fn entries_text(entries: &[PatternEntry]) -> String {
+    entries
+        .iter()
+        .map(|entry| format!("{}={}:{}", entry.cell, entry.stack.id, entry.stack.count))
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+/// Parse [`entries_text`]: cells under nine, no duplicate cell, counts at
+/// least one.
+fn parse_entries(text: &str) -> Option<Vec<PatternEntry>> {
+    let mut entries: Vec<PatternEntry> = Vec::new();
+    for entry in text.split(';').filter(|entry| !entry.is_empty()) {
+        let (cell, stack) = entry.split_once('=')?;
+        let cell: usize = cell.parse().ok()?;
+        if cell >= PATTERN_MATRIX || entries.iter().any(|held| held.cell == cell) {
+            return None;
+        }
+        entries.push(PatternEntry {
+            cell,
+            stack: parse_cell(stack)?,
+        });
+    }
+    entries.sort_by_key(|entry| entry.cell);
+    Some(entries)
+}
+
+/// One `id:count` resource of a pattern state, the count at least one.
+fn parse_cell(text: &str) -> Option<PatternCell> {
+    let (id, count) = text.rsplit_once(':')?;
+    let count: u32 = count.parse().ok()?;
+    if id.is_empty() || count == 0 {
+        return None;
+    }
+    Some(PatternCell::new(id, count))
+}
+
+/// What the pattern input slot holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PatternHeld {
+    /// Nothing, or something that is not a pattern.
+    Empty,
+    /// A pattern item with no encoded state.
+    Blank,
+    /// A pattern item carrying an encoded pattern.
+    Encoded,
+}
+
+/// What a pattern grid does on its next refresh.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PatternAction {
+    /// Write the encoded pattern to the output and consume the blank input.
+    Encode,
+    /// Copy the encoded pattern's cells back into the matrix.
+    Decode,
+    /// Nothing to do.
+    Idle,
+}
+
+/// The pattern grid's next step, from what the input slot holds, whether the
+/// output is empty and whether the active type is ready to encode (crafting:
+/// the matrix matches a recipe; processing: both resource lists are non-empty).
+pub fn pattern_action(held: PatternHeld, output_empty: bool, ready: bool) -> PatternAction {
+    match held {
+        PatternHeld::Encoded => PatternAction::Decode,
+        PatternHeld::Blank if output_empty && ready => PatternAction::Encode,
+        PatternHeld::Blank | PatternHeld::Empty => PatternAction::Idle,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2363,6 +3949,190 @@ mod tests {
         assert_eq!(Kind::Importer.machine_name(), Some("Importer"));
         assert_eq!(Kind::Exporter.machine_name(), Some("Exporter"));
         assert_eq!(Kind::Cable.machine_name(), None);
+    }
+
+    /// Upstream registers one grid block per colour (`Blocks.getGrid()` over
+    /// the 16 grid blocks, `#refinedstorage:grids` naming every one), and they
+    /// are all the same kind: a dyed grid that answered `None` here would never
+    /// tick its view and its menu would never draw. `light_blue` is the base
+    /// grid's own model, not a separate id; the dyed crafting and pattern grids
+    /// are not carried yet.
+    #[test]
+    fn a_dyed_grid_is_a_grid() {
+        for id in [
+            "refinedstorage:white_grid",
+            "refinedstorage:orange_grid",
+            "refinedstorage:magenta_grid",
+            "refinedstorage:yellow_grid",
+            "refinedstorage:lime_grid",
+            "refinedstorage:pink_grid",
+            "refinedstorage:gray_grid",
+            "refinedstorage:light_gray_grid",
+            "refinedstorage:cyan_grid",
+            "refinedstorage:purple_grid",
+            "refinedstorage:blue_grid",
+            "refinedstorage:brown_grid",
+            "refinedstorage:green_grid",
+            "refinedstorage:red_grid",
+            "refinedstorage:black_grid",
+        ] {
+            assert_eq!(Kind::from_block(id), Some(Kind::Grid), "{id}");
+        }
+        assert_eq!(Kind::from_block("refinedstorage:grid"), Some(Kind::Grid));
+    }
+
+    /// Upstream registers one cable block per dye (16 in all,
+    /// `#refinedstorage:cables` naming every one; the base `cable` is gray's
+    /// own model, so there is no `gray_cable`), and they are all the same kind:
+    /// a dyed cable that answered `None` here would never tick its six
+    /// connection bits.
+    #[test]
+    fn a_dyed_cable_is_a_cable() {
+        for id in [
+            "refinedstorage:white_cable",
+            "refinedstorage:orange_cable",
+            "refinedstorage:magenta_cable",
+            "refinedstorage:light_blue_cable",
+            "refinedstorage:yellow_cable",
+            "refinedstorage:lime_cable",
+            "refinedstorage:pink_cable",
+            "refinedstorage:light_gray_cable",
+            "refinedstorage:cyan_cable",
+            "refinedstorage:purple_cable",
+            "refinedstorage:blue_cable",
+            "refinedstorage:brown_cable",
+            "refinedstorage:green_cable",
+            "refinedstorage:red_cable",
+            "refinedstorage:black_cable",
+        ] {
+            assert_eq!(Kind::from_block(id), Some(Kind::Cable), "{id}");
+        }
+        assert_eq!(Kind::from_block("refinedstorage:cable"), Some(Kind::Cable));
+        assert_eq!(cable_color("refinedstorage:white_cable"), Some("white"));
+        assert_eq!(cable_color("refinedstorage:black_cable"), Some("black"));
+        assert_eq!(cable_color("refinedstorage:cable"), None);
+        assert_eq!(cable_color("refinedstorage:grid"), None);
+    }
+
+    /// Upstream registers one controller block per dye (16 in all,
+    /// `#refinedstorage:controllers` naming every one), and each is the base
+    /// controller's kind: a dyed controller that answered `None` here would
+    /// never tick, hold energy, or make its network online. `light_blue` is the
+    /// base controller's own model, not a separate id.
+    #[test]
+    fn a_dyed_controller_is_a_controller() {
+        for id in [
+            "refinedstorage:white_controller",
+            "refinedstorage:orange_controller",
+            "refinedstorage:magenta_controller",
+            "refinedstorage:yellow_controller",
+            "refinedstorage:lime_controller",
+            "refinedstorage:pink_controller",
+            "refinedstorage:gray_controller",
+            "refinedstorage:light_gray_controller",
+            "refinedstorage:cyan_controller",
+            "refinedstorage:purple_controller",
+            "refinedstorage:blue_controller",
+            "refinedstorage:brown_controller",
+            "refinedstorage:green_controller",
+            "refinedstorage:red_controller",
+            "refinedstorage:black_controller",
+        ] {
+            assert_eq!(Kind::from_block(id), Some(Kind::Controller), "{id}");
+        }
+        assert_eq!(
+            Kind::from_block("refinedstorage:controller"),
+            Some(Kind::Controller)
+        );
+    }
+
+    /// Upstream's `ColoredConnectionStrategy`: two dyed cables join only when
+    /// their colours match, while the default gray cable joins every one. The
+    /// network fill is the observable: from a white cable it reaches a
+    /// controller and the default cable beside it but not a black one.
+    #[test]
+    fn a_dyed_cable_joins_its_own_colour_and_the_default_one() {
+        let white = Node::plain(Kind::Cable).colored("white");
+        let black = Node::plain(Kind::Cable).colored("black");
+        let gray = Node::plain(Kind::Cable);
+        assert!(links(white, Node::plain(Kind::Controller), [1, 0, 0]));
+        assert!(links(white, gray, [1, 0, 0]));
+        assert!(links(white, white, [1, 0, 0]));
+        assert!(!links(white, black, [1, 0, 0]));
+        let world = |pos: [i32; 3]| match pos {
+            [0, 0, 0] => vec![Node::plain(Kind::Controller)],
+            [1, 0, 0] => vec![white],
+            [2, 0, 0] => vec![black],
+            [1, 1, 0] => vec![gray],
+            _ => vec![],
+        };
+        let net = network([1, 0, 0], world);
+        assert_eq!(
+            net.nodes.len(),
+            3,
+            "the controller and the default cable join the white one, the black does not"
+        );
+    }
+
+    /// Upstream registers one crafting grid block per dye (16 in all,
+    /// `#refinedstorage:crafting_grids` naming every one), and each is the same
+    /// kind as the base: a dyed crafting grid that answered `None` here would
+    /// never tick its matrix nor open its menu. `light_blue` is the base's own
+    /// model, not a separate id.
+    #[test]
+    fn a_dyed_crafting_grid_is_a_crafting_grid() {
+        for id in [
+            "refinedstorage:white_crafting_grid",
+            "refinedstorage:orange_crafting_grid",
+            "refinedstorage:magenta_crafting_grid",
+            "refinedstorage:yellow_crafting_grid",
+            "refinedstorage:lime_crafting_grid",
+            "refinedstorage:pink_crafting_grid",
+            "refinedstorage:gray_crafting_grid",
+            "refinedstorage:light_gray_crafting_grid",
+            "refinedstorage:cyan_crafting_grid",
+            "refinedstorage:purple_crafting_grid",
+            "refinedstorage:blue_crafting_grid",
+            "refinedstorage:brown_crafting_grid",
+            "refinedstorage:green_crafting_grid",
+            "refinedstorage:red_crafting_grid",
+            "refinedstorage:black_crafting_grid",
+        ] {
+            assert_eq!(Kind::from_block(id), Some(Kind::CraftingGrid), "{id}");
+        }
+        assert_eq!(
+            Kind::from_block("refinedstorage:crafting_grid"),
+            Some(Kind::CraftingGrid)
+        );
+    }
+
+    /// The same for the pattern grids: one block per dye, all the pattern
+    /// grid's kind, so their encode rule and their menu run.
+    #[test]
+    fn a_dyed_pattern_grid_is_a_pattern_grid() {
+        for id in [
+            "refinedstorage:white_pattern_grid",
+            "refinedstorage:orange_pattern_grid",
+            "refinedstorage:magenta_pattern_grid",
+            "refinedstorage:yellow_pattern_grid",
+            "refinedstorage:lime_pattern_grid",
+            "refinedstorage:pink_pattern_grid",
+            "refinedstorage:gray_pattern_grid",
+            "refinedstorage:light_gray_pattern_grid",
+            "refinedstorage:cyan_pattern_grid",
+            "refinedstorage:purple_pattern_grid",
+            "refinedstorage:blue_pattern_grid",
+            "refinedstorage:brown_pattern_grid",
+            "refinedstorage:green_pattern_grid",
+            "refinedstorage:red_pattern_grid",
+            "refinedstorage:black_pattern_grid",
+        ] {
+            assert_eq!(Kind::from_block(id), Some(Kind::PatternGrid), "{id}");
+        }
+        assert_eq!(
+            Kind::from_block("refinedstorage:pattern_grid"),
+            Some(Kind::PatternGrid)
+        );
     }
 
     #[test]
@@ -3363,6 +5133,184 @@ mod tests {
         assert_eq!(disk.entries().len(), 2);
     }
 
+    // --- a storage source's configuration ----------------------------------
+
+    #[test]
+    fn an_access_mode_gates_one_direction_and_not_the_other() {
+        let mut disks = [Disk::<TestItem>::new(CAPACITY_1K).with_access(AccessMode::Extract)];
+        assert_eq!(
+            insert(&mut disks, TestItem::new("minecraft:stone", 4)),
+            Some(TestItem::new("minecraft:stone", 4)),
+            "an extract-only storage refuses every insertion"
+        );
+        assert_eq!(disks[0].total(), 0, "and stores nothing");
+        disks[0].set_entries(vec![TestItem::new("minecraft:stone", 7)]);
+        let taken = extract(&mut disks, "minecraft:stone", 3).expect("extraction still works");
+        assert_eq!(taken.count(), 3);
+
+        let mut disks = [Disk::<TestItem>::new(CAPACITY_1K).with_access(AccessMode::Insert)];
+        assert_eq!(insert(&mut disks, TestItem::new("minecraft:dirt", 2)), None);
+        assert_eq!(disks[0].total(), 2);
+        assert!(
+            extract(&mut disks, "minecraft:dirt", 1).is_none(),
+            "an insert-only storage refuses every extraction"
+        );
+        assert_eq!(disks[0].total(), 2, "the refused extraction moved nothing");
+
+        // The default does both, the differential for both refusals above.
+        let mut disks = [Disk::<TestItem>::new(CAPACITY_1K)];
+        assert_eq!(insert(&mut disks, TestItem::new("minecraft:gold", 5)), None);
+        assert_eq!(
+            extract(&mut disks, "minecraft:gold", 5).map(|stack| stack.count()),
+            Some(5)
+        );
+        assert_eq!(AccessMode::default(), AccessMode::InsertExtract);
+        assert_eq!(AccessMode::Extract.saved(), 2);
+        assert_eq!(AccessMode::Extract.as_str(), "extract");
+        assert_eq!(AccessMode::from_saved(1), AccessMode::Insert);
+        assert_eq!(
+            AccessMode::from_name("insert-extract"),
+            Some(AccessMode::InsertExtract)
+        );
+        assert_eq!(AccessMode::from_name("sideways"), None);
+        assert!(!AccessMode::Extract.allows_insert());
+        assert!(AccessMode::Extract.allows_extract());
+        assert!(AccessMode::Insert.allows_insert());
+        assert!(!AccessMode::Insert.allows_extract());
+    }
+
+    #[test]
+    fn a_higher_priority_storage_is_filled_and_emptied_first() {
+        let mut disks = [
+            Disk::<TestItem>::new(CAPACITY_1K),
+            Disk::<TestItem>::new(CAPACITY_1K).with_priority(5, 0),
+        ];
+        assert_eq!(
+            insert(&mut disks, TestItem::new("minecraft:diamond", 1)),
+            None
+        );
+        assert_eq!(
+            disks[0].total(),
+            0,
+            "the default-priority storage took nothing"
+        );
+        assert_eq!(
+            disks[1].total(),
+            1,
+            "the high insert priority storage took it"
+        );
+
+        // Extract priority is its own number: both hold one, the first goes.
+        disks[0] = disks[0].clone().with_priority(0, 9);
+        disks[0].set_entries(vec![TestItem::new("minecraft:diamond", 1)]);
+        let taken = extract(&mut disks, "minecraft:diamond", 1).expect("held");
+        assert_eq!(taken.count(), 1);
+        assert_eq!(
+            disks[0].total(),
+            0,
+            "the high extract priority storage emptied first"
+        );
+        assert_eq!(disks[1].total(), 1);
+        assert_eq!(disks[1].insert_priority(), 5);
+        assert_eq!(disks[0].extract_priority(), 9);
+    }
+
+    #[test]
+    fn void_excess_destroys_what_an_allow_filter_cannot_store() {
+        let allow = StorageFilter::new(
+            vec!["minecraft:diamond".to_owned()],
+            StorageFilterMode::Allow,
+        );
+        let mut disks = [Disk::<TestItem>::new(2)
+            .with_filter(allow.clone())
+            .with_void_excess(true)];
+        disks[0].set_entries(vec![TestItem::new("minecraft:diamond", 2)]);
+        assert_eq!(
+            insert(&mut disks, TestItem::new("minecraft:diamond", 1)),
+            None,
+            "the excess is voided, not reported back"
+        );
+        assert_eq!(disks[0].total(), 2, "it kept all it could");
+
+        // Differential: without void excess the stack comes back.
+        let mut disks = [Disk::<TestItem>::new(2).with_filter(allow.clone())];
+        disks[0].set_entries(vec![TestItem::new("minecraft:diamond", 2)]);
+        assert_eq!(
+            insert(&mut disks, TestItem::new("minecraft:diamond", 1)),
+            Some(TestItem::new("minecraft:diamond", 1))
+        );
+
+        // And it only voids under an ALLOW filter (upstream's rule): a BLOCK
+        // filter's storage refuses the excess like any full storage.
+        let block = StorageFilter::new(vec!["minecraft:gold".to_owned()], StorageFilterMode::Block);
+        let mut disks = [Disk::<TestItem>::new(2)
+            .with_filter(block)
+            .with_void_excess(true)];
+        disks[0].set_entries(vec![TestItem::new("minecraft:diamond", 2)]);
+        assert_eq!(
+            insert(&mut disks, TestItem::new("minecraft:diamond", 1)),
+            Some(TestItem::new("minecraft:diamond", 1)),
+            "a block filter never voids"
+        );
+        assert!(disks[0].void_excess());
+    }
+
+    #[test]
+    fn fuzzy_mode_widens_a_filter_to_the_item_id() {
+        let plain = "minecraft:diamond_sword#0#";
+        let damaged = "minecraft:diamond_sword#5#";
+        let exact = StorageFilter::new(
+            vec!["minecraft:diamond_sword".to_owned()],
+            StorageFilterMode::Allow,
+        );
+        assert!(exact.allows(plain), "a bare id names the default resource");
+        assert!(!exact.allows(damaged), "exact mode compares the whole key");
+        assert!(!exact.is_fuzzy());
+        let fuzzy = exact.clone().with_fuzzy(true);
+        assert!(fuzzy.is_fuzzy());
+        assert!(fuzzy.allows(damaged), "fuzzy mode compares the item id");
+        assert!(fuzzy.allows(plain));
+        // A full key entry still matches itself in either mode.
+        let full = StorageFilter::new(vec![damaged.to_owned()], StorageFilterMode::Allow);
+        assert!(full.allows(damaged));
+        assert!(full.clone().with_fuzzy(true).allows(damaged));
+    }
+
+    #[test]
+    fn a_storage_config_carries_every_setting_onto_its_disk() {
+        let config = StorageConfig {
+            access: AccessMode::Extract,
+            void_excess: true,
+            insert_priority: 4,
+            extract_priority: -2,
+            fuzzy: true,
+        };
+        let disk = config.apply(Disk::<TestItem>::new(CAPACITY_1K));
+        assert_eq!(disk.access(), AccessMode::Extract);
+        assert!(disk.void_excess());
+        assert_eq!(disk.insert_priority(), 4);
+        assert_eq!(disk.extract_priority(), -2);
+        assert!(disk.filter.is_fuzzy());
+        // The applied mode is live, not just stored: this extract-only disk
+        // refuses a deposit exactly as the hand-built one above does.
+        let mut disks = [disk];
+        assert_eq!(
+            insert(&mut disks, TestItem::new("minecraft:emerald", 1)),
+            Some(TestItem::new("minecraft:emerald", 1))
+        );
+        assert_eq!(disks[0].total(), 0);
+        assert_eq!(
+            StorageConfig::default(),
+            StorageConfig {
+                access: AccessMode::InsertExtract,
+                void_excess: false,
+                insert_priority: 0,
+                extract_priority: 0,
+                fuzzy: false,
+            }
+        );
+    }
+
     // --- a network of disks ------------------------------------------------
 
     /// A resource whose stack cannot hold zero items, exactly as the game's
@@ -3488,19 +5436,19 @@ mod tests {
         let disks = [disk_with("minecraft:diamond", 10)];
         let held = [("minecraft:diamond".to_string(), 10)];
         assert!(
-            view_with(&disks, &held, "", GRID_SLOTS, stack_of).is_empty(),
+            view_with(&disks, &held, "", GRID_SLOTS, stack_of, |_| Vec::new()).is_empty(),
             "nothing is left to promise the second grid"
         );
         // A partial promise leaves the rest visible.
         let held = [("minecraft:diamond".to_string(), 4)];
         assert_eq!(
-            view_with(&disks, &held, "", GRID_SLOTS, stack_of),
+            view_with(&disks, &held, "", GRID_SLOTS, stack_of, |_| Vec::new()),
             vec![TestItem::new("minecraft:diamond", 6)]
         );
         // Another resource's promise does not touch this one.
         let held = [("minecraft:dirt".to_string(), 64)];
         assert_eq!(
-            view_with(&disks, &held, "", GRID_SLOTS, stack_of),
+            view_with(&disks, &held, "", GRID_SLOTS, stack_of, |_| Vec::new()),
             vec![TestItem::new("minecraft:diamond", 10)]
         );
     }
@@ -3620,6 +5568,108 @@ mod tests {
             matches("minecraft:diamond", "  "),
             "an empty search lists all"
         );
+    }
+
+    /// A search query over one resource: `tags` is the names its item tags
+    /// answer.
+    fn search(query: &str, key: &str, amount: u32, tags: &[&str]) -> bool {
+        Query::parse(query).matches(key, amount, |_| {
+            tags.iter().map(|tag| (*tag).to_owned()).collect()
+        })
+    }
+
+    #[test]
+    fn the_search_query_carries_upstreams_language() {
+        // An empty query lists everything (upstream's `parse` answers true).
+        for query in ["", "   "] {
+            assert!(
+                search(query, "minecraft:dirt", 1, &[]),
+                "{query:?} lists all"
+            );
+        }
+        // A literal is a case-insensitive substring of the id.
+        for query in ["dirt", "Dirt", "DiRt", "Di", "irt"] {
+            assert!(
+                search(query, "minecraft:dirt", 1, &[]),
+                "{query} matches dirt"
+            );
+        }
+        assert!(!search("dirt", "minecraft:glass", 1, &[]));
+        // Adjacent terms are an implicit AND.
+        assert!(search("DirT di RT", "minecraft:dirt", 1, &[]));
+        assert!(!search("dirt glass", "minecraft:dirt", 1, &[]));
+        // `&&` and `||`, with `&&` binding tighter.
+        assert!(search("dirt && minecraft", "minecraft:dirt", 1, &[]));
+        assert!(search("dir || glass", "minecraft:glass", 1, &[]));
+        assert!(!search("dir || stone", "minecraft:glass", 1, &[]));
+        assert!(
+            search("stone || dirt mine", "minecraft:dirt", 1, &[]),
+            "&& binds tighter than ||"
+        );
+        assert!(
+            search("stone || dirt mine", "minecraft:stone", 1, &[]),
+            "&& binds tighter: stone matches the first branch alone, while (stone || dirt) && mine would not"
+        );
+        assert!(!search("stone || dirt mine", "minecraft:glass", 1, &[]));
+        // `!` negates the term after it.
+        assert!(!search("!stone", "minecraft:stone", 1, &[]));
+        assert!(search("!stone", "minecraft:dirt", 1, &[]));
+        assert!(!search("!(stone || dirt)", "minecraft:dirt", 1, &[]));
+        assert!(search("!(stone || dirt)", "minecraft:glass", 1, &[]));
+        // `@` names the mod: the id's namespace (upstream also matches the mod
+        // name, which this pin cannot read).
+        assert!(search("@minecraft", "minecraft:dirt", 1, &[]));
+        assert!(search("@ReFiNe", "refinedstorage:grid", 1, &[]));
+        assert!(!search("@minecraft", "refinedstorage:grid", 1, &[]));
+        // `#` matches any tag name as a substring, as upstream's attribute
+        // match does (`#water` matches `underwater`).
+        assert!(search(
+            "#underwater",
+            "minecraft:sponge",
+            1,
+            &["underwater", "unrelated"]
+        ));
+        assert!(search("#UnDerWate", "minecraft:sponge", 1, &["underwater"]));
+        assert!(search("#water", "minecraft:sponge", 1, &["underwater"]));
+        assert!(search(
+            "#unrelated",
+            "minecraft:sponge",
+            1,
+            &["underwater", "unrelated"]
+        ));
+        assert!(!search(
+            "#underwater",
+            "minecraft:dirt",
+            1,
+            &["transparent"]
+        ));
+        // A quoted literal is one term: its space is searched, not split.
+        assert!(
+            !search("\"gold ingot\"", "minecraft:gold_ingot", 1, &[]),
+            "the id has an underscore"
+        );
+        assert!(
+            search("gold ingot", "minecraft:gold_ingot", 1, &[]),
+            "two terms, both substrings"
+        );
+        assert!(search("\"gold_ing\"", "minecraft:gold_ingot", 1, &[]));
+        // Count comparisons test the resource's amount.
+        assert!(search(">5", "minecraft:glass", 6, &[]));
+        assert!(!search(">5", "minecraft:glass", 5, &[]));
+        assert!(!search(">=5", "minecraft:glass", 4, &[]));
+        assert!(search(">=5", "minecraft:glass", 5, &[]));
+        assert!(search("<5", "minecraft:glass", 4, &[]));
+        assert!(!search("<5", "minecraft:glass", 5, &[]));
+        assert!(search("<=5", "minecraft:glass", 5, &[]));
+        assert!(!search("<=5", "minecraft:glass", 6, &[]));
+        assert!(search("=5", "minecraft:glass", 5, &[]));
+        assert!(!search("=5", "minecraft:glass", 6, &[]));
+        // A term and a count are an implicit AND (upstream's own example).
+        assert!(search("@minecraft >5", "minecraft:dirt", 6, &[]));
+        assert!(!search("@minecraft >5", "minecraft:dirt", 5, &[]));
+        assert!(!search("@minecraft >5", "refinedstorage:grid", 6, &[]));
+        // `$` (the tooltip attribute) is blocked: no server-side tooltip source.
+        assert!(!search("$anything", "minecraft:dirt", 1, &[]));
     }
 
     #[test]
@@ -4077,6 +6127,28 @@ mod tests {
         assert_eq!(EnergyType::NearlyOff.property(), "nearly_off");
         assert_eq!(EnergyType::NearlyOn.property(), "nearly_on");
         assert_eq!(EnergyType::On.property(), "on");
+    }
+
+    /// A controller's `energy_type` is decided against the state its block
+    /// carries now, not against what was last written there: a controller
+    /// broken and re-placed at the same position starts at `off`, so its level
+    /// must be written even when it equals the old block's.
+    #[test]
+    fn a_controllers_energy_property_is_written_against_its_current_state() {
+        const CAP: u32 = CONTROLLER_CAPACITY;
+        assert_eq!(energy_property(Some("off"), 500, CAP), Some("on"));
+        assert_eq!(
+            energy_property(Some("on"), 500, CAP),
+            None,
+            "already on: no write"
+        );
+        assert_eq!(
+            energy_property(None, 0, CAP),
+            Some("off"),
+            "no property yet"
+        );
+        assert_eq!(energy_property(Some("nearly_on"), 350, CAP), None);
+        assert_eq!(energy_property(Some("off"), 350, CAP), Some("nearly_on"));
     }
 
     #[test]
@@ -4895,6 +6967,598 @@ mod tests {
             monitor_insert(Some("minecraft:diamond"), "minecraft:diamond#0#{}", 7),
             Some(7),
             "a held stack's resource key carries damage and components after the id"
+        );
+    }
+
+    // --- the portable grid (slice 26) ---------------------------------------
+
+    #[test]
+    fn the_portable_grids_buffer_is_the_reference_capacity_and_costs() {
+        assert_eq!(PORTABLE_GRID_CAPACITY, 1000, "PORTABLE_GRID_CAPACITY");
+        assert_eq!(PORTABLE_GRID_OPEN, 5, "PORTABLE_GRID_OPEN");
+        assert_eq!(PORTABLE_GRID_INSERT, 5, "PORTABLE_GRID_INSERT");
+        assert_eq!(PORTABLE_GRID_EXTRACT, 5, "PORTABLE_GRID_EXTRACT");
+        assert_eq!(PortableUse::Open.cost(), PORTABLE_GRID_OPEN);
+        assert_eq!(PortableUse::Insert.cost(), PORTABLE_GRID_INSERT);
+        assert_eq!(PortableUse::Extract.cost(), PORTABLE_GRID_EXTRACT);
+    }
+
+    #[test]
+    fn the_disk_slot_costs_one_view_entry() {
+        assert_eq!(PORTABLE_VIEW_SLOTS, GRID_SLOTS - 1);
+        assert_eq!(PORTABLE_VIEW_SLOTS, 53, "one 9x6 row is the disk slot");
+    }
+
+    #[test]
+    fn a_portable_grid_pays_five_fe_for_each_use() {
+        assert_eq!(
+            charge_portable_item(PORTABLE_GRID_CAPACITY, PortableUse::Open),
+            Ok(995),
+            "a full item buffer pays 5 to open"
+        );
+        assert_eq!(
+            charge_portable_block(PORTABLE_GRID_CAPACITY, PortableUse::Insert),
+            Ok(995),
+            "a full block buffer pays 5 for a deposit"
+        );
+        assert_eq!(
+            charge_portable_block(PORTABLE_GRID_CAPACITY, PortableUse::Extract),
+            Ok(995),
+            "a full block buffer pays 5 for a withdrawal"
+        );
+    }
+
+    #[test]
+    fn a_portable_buffer_pays_exactly_and_refuses_below_the_cost() {
+        assert_eq!(
+            charge_portable_item(5, PortableUse::Open),
+            Ok(0),
+            "exactly the cost is enough"
+        );
+        assert_eq!(
+            charge_portable_item(4, PortableUse::Insert),
+            Err(Refusal::NoItemEnergy { stored: 4, cost: 5 }),
+            "the item's shortfall names the item's energy"
+        );
+        assert_eq!(
+            charge_portable_block(4, PortableUse::Extract),
+            Err(Refusal::NoEnergy {
+                stored: 4,
+                usage: 5
+            }),
+            "the block's shortfall names the block's energy"
+        );
+    }
+
+    #[test]
+    fn a_portable_grid_is_active_only_with_a_disk_and_energy() {
+        assert!(!portable_active(false, 1000), "no disk, no storage");
+        assert!(!portable_active(true, 0), "no energy, nothing works");
+        assert!(portable_active(true, 1), "a disk and one FE is enough");
+    }
+
+    #[test]
+    fn the_disk_slot_takes_one_storage_disk() {
+        use DiskSlotPlan::{Nothing, Put, Refuse, Take};
+        use Held::{Disk, Empty, Other};
+        assert_eq!(
+            disk_slot_plan(false, Disk, false),
+            Put,
+            "an empty slot takes a disk"
+        );
+        assert_eq!(
+            disk_slot_plan(false, Disk, true),
+            Put,
+            "a quick-moved disk lands too"
+        );
+        assert_eq!(
+            disk_slot_plan(false, Other, false),
+            Nothing,
+            "a stick is not a disk"
+        );
+        assert_eq!(disk_slot_plan(false, Empty, false), Nothing);
+        assert_eq!(
+            disk_slot_plan(true, Empty, false),
+            Take,
+            "an empty hand takes the disk"
+        );
+        assert_eq!(
+            disk_slot_plan(true, Empty, true),
+            Take,
+            "a quick-move takes it"
+        );
+        assert_eq!(
+            disk_slot_plan(true, Disk, true),
+            Take,
+            "quick-move beats the swap"
+        );
+        assert_eq!(
+            disk_slot_plan(true, Disk, false),
+            Refuse,
+            "no swap of two disks"
+        );
+        assert_eq!(
+            disk_slot_plan(true, Other, false),
+            Refuse,
+            "a stick cannot replace it"
+        );
+    }
+
+    #[test]
+    fn only_a_storage_disk_is_a_disk() {
+        assert!(is_storage_disk("refinedstorage:1k_storage_disk"));
+        assert!(is_storage_disk("refinedstorage:64k_storage_disk"));
+        assert!(is_storage_disk("refinedstorage:creative_storage_disk"));
+        assert!(!is_storage_disk("refinedstorage:storage_housing"));
+        assert!(!is_storage_disk("minecraft:stick"));
+    }
+
+    #[test]
+    fn the_crafting_grid_menu_counts_are_upstreams() {
+        assert_eq!(CRAFTING_GRID_USAGE, 14, "DefaultEnergyUsage.CRAFTING_GRID");
+        assert_eq!(
+            usage(Kind::CraftingGrid, Fit::default(), 0),
+            CRAFTING_GRID_USAGE,
+            "the crafting grid is an always-on node charged per tick"
+        );
+        assert_eq!(CRAFTING_MATRIX, 9, "a 3x3 matrix");
+        assert_eq!(CRAFTING_RESULT, 9, "the result follows the matrix");
+        assert_eq!(CRAFTING_VIEW_SLOTS, 44, "the 9x6 menu minus ten slots");
+        assert_eq!(crafting_view_slot(0), 10);
+        assert_eq!(crafting_view_slot(CRAFTING_VIEW_SLOTS - 1), 53);
+    }
+
+    #[test]
+    fn the_crafting_slots_are_matrix_result_then_view() {
+        use CraftSlot::{Matrix, Outside, Result, View};
+        assert_eq!(craft_slot(0), Matrix(0));
+        assert_eq!(craft_slot(8), Matrix(8));
+        assert_eq!(craft_slot(9), Result);
+        assert_eq!(craft_slot(10), View(0));
+        assert_eq!(craft_slot(53), View(43));
+        assert_eq!(craft_slot(54), Outside);
+    }
+
+    #[test]
+    fn a_craft_takes_the_network_only_for_a_single_item_it_holds() {
+        assert_eq!(
+            craft_take(1, true),
+            CraftTake::Network,
+            "one item the network holds: the network pays and the cell stays a template"
+        );
+        assert_eq!(
+            craft_take(1, false),
+            CraftTake::Matrix,
+            "the network lacks it: the cell pays"
+        );
+        assert_eq!(
+            craft_take(2, true),
+            CraftTake::Matrix,
+            "a stack of two pays from the cell first"
+        );
+    }
+
+    #[test]
+    fn the_result_goes_to_an_empty_or_matching_cursor_and_elsewhere_on_a_quick_move() {
+        let output = ("refinedstorage:processor_binding", 8);
+        assert_eq!(result_take(None, output, 64, false), ResultTake::Cursor);
+        assert_eq!(
+            result_take(Some(output), output, 64, false),
+            ResultTake::Cursor,
+            "a cursor already holding the result takes more"
+        );
+        assert_eq!(
+            result_take(Some(("minecraft:diamond", 1)), output, 64, false),
+            ResultTake::Refuse,
+            "another resource on the cursor: nothing is taken"
+        );
+        assert_eq!(
+            result_take(
+                Some(("refinedstorage:processor_binding", 60)),
+                output,
+                64,
+                false
+            ),
+            ResultTake::Refuse,
+            "no room on the cursor"
+        );
+        assert_eq!(
+            result_take(Some(("minecraft:diamond", 1)), output, 64, true),
+            ResultTake::Inventory,
+            "a quick move skips the cursor"
+        );
+    }
+
+    #[test]
+    fn a_remainder_takes_the_cell_it_emptied_or_merges_or_goes_to_the_player() {
+        assert_eq!(
+            remainder_route(None, "minecraft:bucket"),
+            RemainderRoute::Slot,
+            "the emptied cell takes the remainder"
+        );
+        assert_eq!(
+            remainder_route(Some("minecraft:milk_bucket"), "minecraft:milk_bucket"),
+            RemainderRoute::Merge,
+            "the same resource merges into the cell"
+        );
+        assert_eq!(
+            remainder_route(Some("minecraft:stick"), "minecraft:bucket"),
+            RemainderRoute::Inventory,
+            "another resource goes to the player"
+        );
+    }
+
+    // --- the pattern grid (slice 28) ---
+
+    /// A matrix of `cells`: `(index, id, count)` at each named index.
+    fn matrix(cells: &[(usize, &str, u32)]) -> Vec<Option<PatternCell>> {
+        let mut matrix: Vec<Option<PatternCell>> = (0..PATTERN_MATRIX).map(|_| None).collect();
+        for (cell, id, count) in cells {
+            matrix[*cell] = Some(PatternCell::new(*id, *count));
+        }
+        matrix
+    }
+
+    #[test]
+    fn the_pattern_grid_menu_counts_are_upstreams() {
+        assert_eq!(PATTERN_GRID_USAGE, 14, "DefaultEnergyUsage.PATTERN_GRID");
+        assert_eq!(
+            usage(Kind::PatternGrid, Fit::default(), 0),
+            PATTERN_GRID_USAGE,
+            "the pattern grid is an always-on node charged per tick"
+        );
+        assert_eq!(PATTERN_MATRIX, 9, "a 3x3 matrix");
+        assert_eq!(PATTERN_RESULT, 9, "the result follows the matrix");
+        assert_eq!(PATTERN_INPUT, 10, "the pattern input follows the result");
+        assert_eq!(PATTERN_OUTPUT, 11, "the pattern output follows the input");
+        assert_eq!(PATTERN_VIEW_SLOTS, 42, "the 9x6 menu minus twelve slots");
+        assert_eq!(pattern_view_slot(0), 12);
+        assert_eq!(pattern_view_slot(PATTERN_VIEW_SLOTS - 1), 53);
+    }
+
+    #[test]
+    fn the_pattern_slots_are_matrix_result_input_output_then_view() {
+        use PatternSlot::{Input, Matrix, Output, Outside, Result, View};
+        assert_eq!(pattern_slot(0), Matrix(0));
+        assert_eq!(pattern_slot(8), Matrix(8));
+        assert_eq!(pattern_slot(9), Result);
+        assert_eq!(pattern_slot(10), Input);
+        assert_eq!(pattern_slot(11), Output);
+        assert_eq!(pattern_slot(12), View(0));
+        assert_eq!(pattern_slot(53), View(41));
+        assert_eq!(pattern_slot(54), Outside);
+    }
+
+    #[test]
+    fn an_encoded_pattern_keeps_its_filled_cells_and_its_output() {
+        let encoded = EncodedPattern::encode(
+            &matrix(&[
+                (0, "minecraft:string", 1),
+                (4, "minecraft:slime_ball", 1),
+                (8, "minecraft:string", 1),
+            ]),
+            PatternCell::new("refinedstorage:processor_binding", 8),
+        )
+        .expect("a matrix with items encodes");
+        assert_eq!(encoded.input().len(), 3, "only filled cells are kept");
+        assert_eq!(encoded.input()[0].cell, 0);
+        assert_eq!(encoded.input()[1].cell, 4);
+        assert_eq!(encoded.input()[2].cell, 8);
+        assert_eq!(
+            encoded.output(),
+            Some(&PatternCell::new("refinedstorage:processor_binding", 8))
+        );
+        let decoded = encoded.decode_input();
+        assert_eq!(decoded.len(), PATTERN_MATRIX);
+        assert_eq!(decoded[0], Some(PatternCell::new("minecraft:string", 1)));
+        assert_eq!(
+            decoded[4],
+            Some(PatternCell::new("minecraft:slime_ball", 1))
+        );
+        assert_eq!(decoded[1], None);
+        assert_eq!(
+            EncodedPattern::encode(&matrix(&[]), PatternCell::new("minecraft:stick", 1)),
+            None,
+            "an empty matrix encodes nothing"
+        );
+    }
+
+    #[test]
+    fn a_pattern_state_text_round_trips() {
+        let encoded = EncodedPattern::encode(
+            &matrix(&[
+                (0, "minecraft:string", 1),
+                (4, "minecraft:slime_ball", 1),
+                (8, "minecraft:string", 1),
+            ]),
+            PatternCell::new("refinedstorage:processor_binding", 8),
+        )
+        .expect("a matrix with items encodes");
+        let state = encoded.to_state();
+        assert_eq!(
+            EncodedPattern::from_state(&state),
+            Some(encoded.clone()),
+            "the state round-trips"
+        );
+        assert_eq!(
+            encoded.summary(),
+            "minecraft:string x1, minecraft:slime_ball x1, minecraft:string x1 -> refinedstorage:processor_binding x8"
+        );
+        for bad in [
+            "",
+            "crafting|",
+            "crafting|9=minecraft:string:1|minecraft:stick:1",
+            "crafting|0=minecraft:string:0|minecraft:stick:1",
+            "crafting|0=minecraft:string:1;0=minecraft:string:1|minecraft:stick:1",
+            "crafting|0=minecraft:string:1",
+            "processing|0=minecraft:string:1|minecraft:stick:1",
+        ] {
+            assert_eq!(EncodedPattern::from_state(bad), None, "malformed {bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_pattern_input_decodes_or_encodes_but_only_when_the_matrix_matches() {
+        assert_eq!(
+            pattern_action(PatternHeld::Encoded, false, true),
+            PatternAction::Decode,
+            "an encoded pattern fills the matrix whatever the output holds"
+        );
+        assert_eq!(
+            pattern_action(PatternHeld::Blank, true, true),
+            PatternAction::Encode,
+            "a blank pattern with an empty output and a matching matrix encodes"
+        );
+        assert_eq!(
+            pattern_action(PatternHeld::Blank, false, true),
+            PatternAction::Idle,
+            "no room in the output"
+        );
+        assert_eq!(
+            pattern_action(PatternHeld::Blank, true, false),
+            PatternAction::Idle,
+            "nothing matches"
+        );
+        assert_eq!(
+            pattern_action(PatternHeld::Empty, true, true),
+            PatternAction::Idle,
+            "no pattern to encode or decode"
+        );
+    }
+
+    // --- the processing pattern type (slice 29) ---
+
+    #[test]
+    fn the_processing_pattern_menu_counts_are_upstreams() {
+        assert_eq!(PROCESSING_INPUT, 0, "the input cells lead the layout");
+        assert_eq!(PROCESSING_OUTPUT, 9, "nine outputs follow nine inputs");
+        assert_eq!(
+            PROCESSING_PATTERN_INPUT, 18,
+            "the pattern input follows the outputs"
+        );
+        assert_eq!(
+            PROCESSING_PATTERN_OUTPUT, 19,
+            "the pattern output follows the input"
+        );
+        assert_eq!(PROCESSING_VIEW_SLOTS, 34, "the 9x6 menu minus twenty");
+        assert_eq!(processing_view_slot(0), 20);
+        assert_eq!(processing_view_slot(PROCESSING_VIEW_SLOTS - 1), 53);
+    }
+
+    #[test]
+    fn the_processing_slots_are_input_output_pattern_then_view() {
+        use PatternSlot::{Input, Output, Outside, ProcessingInput, ProcessingOutput, View};
+        assert_eq!(processing_slot(0), ProcessingInput(0));
+        assert_eq!(processing_slot(8), ProcessingInput(8));
+        assert_eq!(processing_slot(9), ProcessingOutput(0));
+        assert_eq!(processing_slot(17), ProcessingOutput(8));
+        assert_eq!(processing_slot(18), Input);
+        assert_eq!(processing_slot(19), Output);
+        assert_eq!(processing_slot(20), View(0));
+        assert_eq!(processing_slot(53), View(33));
+        assert_eq!(processing_slot(54), Outside);
+    }
+
+    #[test]
+    fn an_encoded_processing_pattern_keeps_its_inputs_and_outputs() {
+        let inputs = matrix(&[(0, "minecraft:string", 8), (4, "minecraft:slime_ball", 1)]);
+        let outputs = matrix(&[(2, "refinedstorage:processor_binding", 8)]);
+        let encoded = EncodedPattern::encode_processing(&inputs, &outputs)
+            .expect("a non-empty input and output encode");
+        assert_eq!(encoded.pattern_type(), PatternType::Processing);
+        assert_eq!(encoded.input().len(), 2, "only filled input cells");
+        assert_eq!(encoded.outputs().len(), 1, "only filled output cells");
+        assert_eq!(encoded.decode_input(), inputs, "the input cells come back");
+        assert_eq!(
+            encoded.decode_output(),
+            outputs,
+            "the output cells come back"
+        );
+        assert_eq!(
+            EncodedPattern::encode_processing(&matrix(&[]), &outputs),
+            None,
+            "no inputs encode nothing"
+        );
+        assert_eq!(
+            EncodedPattern::encode_processing(&inputs, &matrix(&[])),
+            None,
+            "no outputs encode nothing"
+        );
+    }
+
+    #[test]
+    fn a_processing_pattern_state_text_round_trips() {
+        let encoded = EncodedPattern::encode_processing(
+            &matrix(&[(0, "minecraft:string", 8), (4, "minecraft:slime_ball", 1)]),
+            &matrix(&[(2, "refinedstorage:processor_binding", 8)]),
+        )
+        .expect("a non-empty input and output encode");
+        let state = encoded.to_state();
+        assert!(
+            state.starts_with("processing|"),
+            "the type prefixes the state: {state}"
+        );
+        assert_eq!(EncodedPattern::from_state(&state), Some(encoded.clone()));
+        assert_eq!(
+            encoded.summary(),
+            "minecraft:string x8, minecraft:slime_ball x1 -> refinedstorage:processor_binding x8"
+        );
+        for bad in [
+            "processing|",
+            "processing||0=minecraft:stick:1",
+            "processing|0=minecraft:string:1|",
+            "processing|9=minecraft:string:1|0=minecraft:stick:1",
+            "processing|0=minecraft:string:0|0=minecraft:stick:1",
+            "processing|0=minecraft:string:1;0=minecraft:string:1|0=minecraft:stick:1",
+            "processing|0=minecraft:string:1|0=minecraft:stick:1|extra",
+        ] {
+            assert_eq!(EncodedPattern::from_state(bad), None, "malformed {bad:?}");
+        }
+        assert_eq!(
+            EncodedPattern::from_state("crafting|0=minecraft:string:1|minecraft:stick:1")
+                .map(|pattern| pattern.pattern_type()),
+            Some(PatternType::Crafting),
+            "the crafting text still parses as crafting"
+        );
+    }
+
+    #[test]
+    fn a_pattern_type_round_trips_its_name() {
+        for pattern in [PatternType::Crafting, PatternType::Processing] {
+            assert_eq!(PatternType::from_name(pattern.as_str()), Some(pattern));
+        }
+        assert_eq!(
+            PatternType::from_name("stonecutter"),
+            None,
+            "an unported type"
+        );
+        assert_eq!(PatternType::from_name(""), None);
+    }
+
+    // --- slice 30: the storage block's filter --------------------------------
+
+    /// The filter of one diamond entry under `mode`.
+    fn diamond_filter(mode: StorageFilterMode) -> StorageFilter {
+        StorageFilter::new(vec!["minecraft:diamond".to_owned()], mode)
+    }
+
+    #[test]
+    fn an_empty_block_filter_allows_everything() {
+        let filter = StorageFilter::default();
+        assert!(
+            filter.allows("minecraft:diamond#0#"),
+            "upstream's default filter blocks nothing"
+        );
+        assert!(filter.allows("minecraft:gold_ingot#0#"));
+    }
+
+    #[test]
+    fn an_empty_allow_filter_allows_nothing() {
+        let filter = StorageFilter::new(Vec::new(), StorageFilterMode::Allow);
+        assert!(
+            !filter.allows("minecraft:diamond#0#"),
+            "upstream Filter.isAllowed under ALLOW with no entries"
+        );
+    }
+
+    #[test]
+    fn a_block_filter_refuses_the_items_it_names() {
+        let filter = diamond_filter(StorageFilterMode::Block);
+        assert!(
+            !filter.allows("minecraft:diamond#0#"),
+            "the named item is blocked"
+        );
+        assert!(
+            filter.allows("minecraft:gold_ingot#0#"),
+            "another item passes"
+        );
+    }
+
+    #[test]
+    fn an_allow_filter_allows_every_damage_and_component_of_that_item() {
+        // Fuzzy mode: the id-only matching this port shipped from slice 30.
+        let filter = diamond_filter(StorageFilterMode::Allow).with_fuzzy(true);
+        assert!(
+            filter.allows("minecraft:diamond#0#"),
+            "the named item's plain key"
+        );
+        assert!(
+            filter.allows("minecraft:diamond#3#{Some:1}"),
+            "any damage value and components"
+        );
+        assert!(
+            !filter.allows("minecraft:diamond_ore#0#"),
+            "a longer id is a different item"
+        );
+        assert!(
+            !filter.allows("minecraft:gold_ingot#0#"),
+            "another item is refused"
+        );
+    }
+
+    #[test]
+    fn a_filter_entry_that_names_components_matches_only_them() {
+        let entries = vec!["minecraft:diamond#1#".to_owned()];
+        let filter = StorageFilter::new(entries, StorageFilterMode::Allow);
+        assert!(filter.allows("minecraft:diamond#1#"), "the exact key");
+        assert!(
+            !filter.allows("minecraft:diamond#0#"),
+            "a different damage value is not the entry"
+        );
+    }
+
+    #[test]
+    fn a_filter_mode_round_trips_its_name() {
+        for mode in [StorageFilterMode::Allow, StorageFilterMode::Block] {
+            assert_eq!(StorageFilterMode::from_name(mode.as_str()), Some(mode));
+        }
+        assert_eq!(
+            StorageFilterMode::from_name("fuzzy"),
+            None,
+            "an unported mode"
+        );
+    }
+
+    #[test]
+    fn a_filtered_disk_refuses_a_resource_its_filter_does_not_name() {
+        let mut disks = vec![
+            Disk::<TestItem>::new(CAPACITY_1K)
+                .with_filter(diamond_filter(StorageFilterMode::Allow)),
+            Disk::new(CAPACITY_1K),
+        ];
+        assert_eq!(
+            insert(&mut disks, TestItem::new("minecraft:gold_ingot", 1)),
+            None,
+            "the second disk takes the gold the filtered one refused"
+        );
+        assert_eq!(disks[0].total(), 0, "the filtered disk refused the gold");
+        assert_eq!(disks[1].total(), 1, "the next disk stored it");
+        assert_eq!(
+            insert(&mut disks, TestItem::new("minecraft:diamond", 1)),
+            None
+        );
+        assert_eq!(
+            disks[0].total(),
+            1,
+            "the item the filter names goes into the filtered disk first"
+        );
+        assert_eq!(disks[1].total(), 1, "the unfiltered disk did not take it");
+    }
+
+    #[test]
+    fn a_filter_gates_insertion_not_extraction() {
+        let mut disks = vec![Disk::<TestItem>::new(CAPACITY_1K)];
+        assert_eq!(
+            insert(&mut disks, TestItem::new("minecraft:gold_ingot", 2)),
+            None
+        );
+        disks[0] = disks[0]
+            .clone()
+            .with_filter(diamond_filter(StorageFilterMode::Block));
+        assert_eq!(
+            extract(&mut disks, "minecraft:gold_ingot", 2).map(|taken| taken.count()),
+            Some(2),
+            "what a block already holds stays extractable"
         );
     }
 }

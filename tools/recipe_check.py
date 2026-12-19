@@ -81,6 +81,18 @@ TAG_IMPOSTOR = {
     "refinedstorage:grids": "minecraft:dirt",
 }
 
+# The 16 dye tags slice 31's recoloring recipes test: a dirt is no dye.
+TAG_IMPOSTOR.update(
+    {
+        f"c:dyes/{colour}": "minecraft:dirt"
+        for colour in [
+            "white", "orange", "magenta", "light_blue", "yellow", "lime", "pink",
+            "gray", "light_gray", "cyan", "purple", "blue", "brown", "green",
+            "red", "black",
+        ]
+    }
+)
+
 
 class Ctl:
     def __init__(self, sock, binary):
@@ -243,6 +255,11 @@ def main():
         print(f"  {label} -> {got_item} x{got_count}")
         if (got_item, got_count) != (want[0], want[1]):
             fail(f"{label}: expected {want[0]} x{want[1]}, got {got_item} x{got_count}")
+            print(
+                f"  DIAG {label}: wanted {json.dumps(cells_per_item)}"
+                f" grid={json.dumps(grid())}"
+                f" inventory={json.dumps([s for s in ctl.slots() if s['slot'] < 36 and s.get('item')])}"
+            )
             return
         # Take it: a shift-click on the result moves it to the inventory and,
         # because the grid held exactly one recipe's worth, empties the grid.
