@@ -1,0 +1,108 @@
+{
+  "variants": {
+    "direction=down,powered=false,waterlogged=false": {
+      "model": "refinedstorage:block/detector/unpowered"
+    },
+    "direction=down,powered=false,waterlogged=true": {
+      "model": "refinedstorage:block/detector/unpowered"
+    },
+    "direction=down,powered=true,waterlogged=false": {
+      "model": "refinedstorage:block/detector/brown"
+    },
+    "direction=down,powered=true,waterlogged=true": {
+      "model": "refinedstorage:block/detector/brown"
+    },
+    "direction=east,powered=false,waterlogged=false": {
+      "model": "refinedstorage:block/detector/unpowered",
+      "x": 90,
+      "y": 270
+    },
+    "direction=east,powered=false,waterlogged=true": {
+      "model": "refinedstorage:block/detector/unpowered",
+      "x": 90,
+      "y": 270
+    },
+    "direction=east,powered=true,waterlogged=false": {
+      "model": "refinedstorage:block/detector/brown",
+      "x": 90,
+      "y": 270
+    },
+    "direction=east,powered=true,waterlogged=true": {
+      "model": "refinedstorage:block/detector/brown",
+      "x": 90,
+      "y": 270
+    },
+    "direction=north,powered=false,waterlogged=false": {
+      "model": "refinedstorage:block/detector/unpowered",
+      "x": 90,
+      "y": 180
+    },
+    "direction=north,powered=false,waterlogged=true": {
+      "model": "refinedstorage:block/detector/unpowered",
+      "x": 90,
+      "y": 180
+    },
+    "direction=north,powered=true,waterlogged=false": {
+      "model": "refinedstorage:block/detector/brown",
+      "x": 90,
+      "y": 180
+    },
+    "direction=north,powered=true,waterlogged=true": {
+      "model": "refinedstorage:block/detector/brown",
+      "x": 90,
+      "y": 180
+    },
+    "direction=south,powered=false,waterlogged=false": {
+      "model": "refinedstorage:block/detector/unpowered",
+      "x": 90
+    },
+    "direction=south,powered=false,waterlogged=true": {
+      "model": "refinedstorage:block/detector/unpowered",
+      "x": 90
+    },
+    "direction=south,powered=true,waterlogged=false": {
+      "model": "refinedstorage:block/detector/brown",
+      "x": 90
+    },
+    "direction=south,powered=true,waterlogged=true": {
+      "model": "refinedstorage:block/detector/brown",
+      "x": 90
+    },
+    "direction=up,powered=false,waterlogged=false": {
+      "model": "refinedstorage:block/detector/unpowered",
+      "x": 180
+    },
+    "direction=up,powered=false,waterlogged=true": {
+      "model": "refinedstorage:block/detector/unpowered",
+      "x": 180
+    },
+    "direction=up,powered=true,waterlogged=false": {
+      "model": "refinedstorage:block/detector/brown",
+      "x": 180
+    },
+    "direction=up,powered=true,waterlogged=true": {
+      "model": "refinedstorage:block/detector/brown",
+      "x": 180
+    },
+    "direction=west,powered=false,waterlogged=false": {
+      "model": "refinedstorage:block/detector/unpowered",
+      "x": 90,
+      "y": 90
+    },
+    "direction=west,powered=false,waterlogged=true": {
+      "model": "refinedstorage:block/detector/unpowered",
+      "x": 90,
+      "y": 90
+    },
+    "direction=west,powered=true,waterlogged=false": {
+      "model": "refinedstorage:block/detector/brown",
+      "x": 90,
+      "y": 90
+    },
+    "direction=west,powered=true,waterlogged=true": {
+      "model": "refinedstorage:block/detector/brown",
+      "x": 90,
+      "y": 90
+    }
+  }
+}

@@ -1,9 +1,6 @@
 {
   "modifier": [
     {
-      "type": "refinedstorage:energy"
-    },
-    {
       "include": [
         "minecraft:custom_name"
       ],

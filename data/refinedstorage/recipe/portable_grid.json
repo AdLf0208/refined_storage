@@ -1,0 +1,16 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "pattern": [
+    "EGE",
+    "ECE",
+    "EGE"
+  ],
+  "key": {
+    "E": "refinedstorage:quartz_enriched_iron",
+    "G": "#refinedstorage:grids",
+    "C": "#refinedstorage:controllers"
+  },
+  "result": {
+    "id": "refinedstorage:portable_grid"
+  }
+}

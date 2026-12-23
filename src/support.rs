@@ -17,26 +17,35 @@ use std::sync::{Mutex, OnceLock};
 
 use mod_api::item::containers::ModBlockEntityFields;
 use mod_api::{
-    self, BlockDropsEvent, BlockEntityEvent, BlockEntityItemError, BlockEntityPart,
+    self, BlockDropsEvent, BlockEntityEvent, BlockEntityItemError, BlockEntityPart, BlockEntityRef,
     BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTicksEvent, BlockKey, BlockPart,
-    BlockState, Command, CommandArgumentValue, CommandInvocation, CommandSource, Component,
-    Compound, CraftingGrid, CraftingRecipeCodec, CraftingRecipeKind, ENERGY, Flow, GameMode, Hand,
-    Host, HostSide, HostTransaction, ITEM_ENERGY, ITEMS, Identifier, InteractionResult, ItemDrop,
-    ItemKey, ItemPart, ItemPlace, ItemResource, ItemStack, LevelHost, LevelRef, LevelSide,
-    LootDropsEvent, MenuClickedEvent, MenuClosedEvent, MenuContainer, MenuPart, MenuRef,
-    MenuReplace, MenuSlotBacking, MenuSlotRulesEvent, ModBlockEntityView, ModContainer,
-    ModEnergyBuffer, OnBlockPlacedByEvent, OnDestroyedByPlayerEvent, PlayerRef,
-    RegisterCommandsEvent, Registrar, RegistrationContext, RightClickBlockEvent,
-    RunModCommandEvent, Screen, ScreenEvent, ServerHost, ServerTickEvent, ServerTickPhase,
-    StateForPlacementEvent, Tag, Text, UseItemEvent, UseOnEvent, WorldPhase,
+    BlockState, ClientHost, Command, CommandArgumentValue, CommandInvocation, CommandSource,
+    Component, Compound, CraftingGrid, CraftingRecipeCodec, CraftingRecipeKind, DrawContext,
+    ENERGY, Flow, GameMode, Hand, Host, HostSide, HostTransaction, ITEM_ENERGY, ITEMS, Identifier,
+    InteractionResult, ItemDrop, ItemKey, ItemPart, ItemPlace, ItemResource, ItemStack, LevelHost,
+    LevelRef, LevelSide, LootDropsEvent, MenuButtonEvent, MenuClickedEvent, MenuClosedEvent,
+    MenuContainer, MenuPart, MenuRef, MenuReplace, MenuSlotBacking, MenuSlotRulesEvent,
+    ModBlockEntityView, ModContainer, ModEnergyBuffer, OnBlockPlacedByEvent,
+    OnDestroyedByPlayerEvent, PlayerRef, RecipeInput, RecipeMatch, RegisterCommandsEvent,
+    Registrar, RegistrationContext, RightClickBlockEvent, RunModCommandEvent, Screen,
+    ScreenCharTypedPreEvent, ScreenClickEvent, ScreenDrawEvent, ScreenEvent,
+    ScreenKeyPressedPreEvent, ScreenSlot, ServerHost, ServerTickEvent, ServerTickPhase,
+    StateForPlacementEvent, Tag, Text, UseItemEvent, UseItemOnEvent, UseOnEvent, WorldPhase,
 };
 
 use crate::runtime::{
-    self, Binding, CAPACITY_1K, Cursor, DETECTOR_ID, DRIVE_SLOTS, Delta, Destination, DetectorMode,
-    Disk, DiskCapacity, EnergyType, Face, Fit, GRID_SLOTS, Kind, MonitorAction, MonitorState, Node,
-    Place, Plan, Promises, Refusal, Region, STORAGE_MONITOR_ID, Stored, ViewKey, WirelessUse,
-    detector_activated, detector_signal, disk_capacity, extract, insert, monitor_amount,
-    monitor_extract, monitor_insert, network, parse_monitor_action, plan_click, view_with,
+    self, Binding, CAPACITY_1K, CraftSlot, CraftTake, Cursor, DETECTOR_AMOUNT_BUTTONS,
+    DETECTOR_AMOUNT_COMMIT, DETECTOR_AMOUNT_MAX, DETECTOR_DATA_SLOTS, DETECTOR_FOCUS_BUTTON,
+    DETECTOR_FUZZY_BUTTON, DETECTOR_ID, DETECTOR_MODE_BUTTON, DRIVE_SLOTS, Delta, Destination,
+    DetectorControl, DetectorMode, Disk, DiskCapacity, DiskSlotPlan, Face, Fit, GRID_SLOTS, Held,
+    Kind, MonitorAction, MonitorState, Node, PORTABLE_VIEW_SLOTS, Place, Plan, PortableUse,
+    Promises, Refusal, Region, RemainderRoute, ResultTake, STORAGE_MONITOR_ID, StorageFilter,
+    StorageFilterMode, Stored, ViewKey, WirelessUse, apply_detector_fuzzy, apply_detector_press,
+    detector_activated, detector_amount, detector_control_at, detector_data_amount,
+    detector_data_fuzzy, detector_data_mode, detector_field_backspace, detector_field_type,
+    detector_field_value, detector_menu_data, detector_mode, detector_mode_name, detector_press,
+    detector_signal, disk_capacity, extract, insert, monitor_amount, monitor_extract,
+    monitor_insert, network, parse_monitor_action, plan_click, view_with,
 };
 
 /// The five content ids of the slice, exactly as the content declares them.
@@ -70,6 +79,41 @@ const INTERFACE: &str = "refinedstorage:interface";
 /// The relay (slice 16): two network nodes in one block, joining the input
 /// network on every face but its `facing` and the output network on that face.
 const RELAY: &str = "refinedstorage:relay";
+/// The portable grid (slice 26): a standalone grid whose storage is the disk
+/// in its one slot - an item that opens the view, and the in-world block that
+/// opens the same view at its position.
+const PORTABLE_GRID: &str = "refinedstorage:portable_grid";
+/// The crafting grid (slice 27): a network grid whose menu carries a 3x3
+/// crafting matrix and a result slot beside the view.
+const CRAFTING_GRID: &str = "refinedstorage:crafting_grid";
+/// The pattern grid (slice 28): a network grid whose menu encodes a crafting
+/// pattern from its 3x3 matrix.
+const PATTERN_GRID: &str = "refinedstorage:pattern_grid";
+/// The pattern item: the blank item the grid encodes into, and what carries
+/// the encoded state.
+const PATTERN_ITEM: &str = "refinedstorage:pattern";
+/// The component an encoded pattern's state lives in on the pattern item.
+const PATTERN_COMPONENT: &str = "refinedstorage:pattern";
+/// The pattern grid's menu: six rows, the block grid's 9x6 panel split into
+/// the 3x3 matrix, the result, the pattern input, the encoded output and the
+/// view (`runtime::{PATTERN_MATRIX, PATTERN_RESULT, PATTERN_INPUT,
+/// PATTERN_OUTPUT, PATTERN_VIEW_SLOTS}`); its processing layout is the same
+/// panel with nine input cells, nine output cells, the pattern input and
+/// output and a smaller view (`runtime::{PROCESSING_INPUT, PROCESSING_OUTPUT,
+/// PROCESSING_PATTERN_INPUT, PROCESSING_PATTERN_OUTPUT, PROCESSING_VIEW_SLOTS}`).
+const PATTERN_GRID_TITLE: &str = "Pattern Grid";
+const PATTERN_GRID_ROWS: u8 = 6;
+/// The pattern grid's block container: the crafting matrix 0..8, the crafting
+/// result 9 (the menu's preview, never written), the pattern input 10 and
+/// output 11, the processing input 12..20 and the processing output 21..29.
+const PATTERN_SLOTS: usize = 30;
+/// The block container's first processing input cell.
+const PROCESSING_INPUT_BASE: usize = 12;
+/// The block container's first processing output cell.
+const PROCESSING_OUTPUT_BASE: usize = 21;
+/// The block state property the pattern grid's type lives in: upstream saves
+/// it on the block entity, but a command can only write a block property.
+const PATTERN_TYPE_PROPERTY: &str = "pattern_type";
 
 /// The detector block (slice 19) — same id as `runtime::DETECTOR_ID`.
 const DETECTOR: &str = DETECTOR_ID;
@@ -77,6 +121,12 @@ const DETECTOR: &str = DETECTOR_ID;
 const DETECTOR_RESOURCE_KEY: &str = "DetectorResource";
 const DETECTOR_AMOUNT_KEY: &str = "DetectorAmount";
 const DETECTOR_MODE_KEY: &str = "DetectorMode";
+/// The detector filter's fuzzy flag, upstream `FilterWithFuzzyMode`'s own `fm`.
+const DETECTOR_FUZZY_KEY: &str = "fm";
+/// The detector's menu (slice 39): one filter slot, the resource container
+/// upstream's `DetectorContainerMenu` shows, plus the three data slots its
+/// screen reads (mode, amount low, amount high).
+const DETECTOR_MENU: &str = "refinedstorage:detector";
 
 /// The storage monitor block (slice 20) — same id as `runtime::STORAGE_MONITOR_ID`.
 const MONITOR: &str = STORAGE_MONITOR_ID;
@@ -111,6 +161,20 @@ const NETWORK_LOCATION: &str = "refinedstorage:network_location";
 /// The item component a wireless grid keeps its own energy in: upstream's
 /// `ItemEnergyStorage` on the grid item, an int under one component id.
 const ENERGY_COMPONENT: &str = "refinedstorage:energy";
+/// The item component a portable grid keeps its disk in (upstream's one-slot
+/// disk inventory inside the block entity data), and the saved-data key the
+/// in-world block keeps the same disk under.
+const PORTABLE_DISK_COMPONENT: &str = "refinedstorage:portable_disk";
+const PORTABLE_DISK_KEY: &str = "PortableDisk";
+/// The crafting grid's menu: six rows, the block grid's 9x6 panel split into
+/// the 3x3 matrix, the result and the view (`runtime::{CRAFTING_MATRIX,
+/// CRAFTING_RESULT, CRAFTING_VIEW_SLOTS}`).
+const CRAFTING_GRID_TITLE: &str = "Crafting Grid";
+const CRAFTING_GRID_ROWS: u8 = 6;
+/// The portable grid's menu: six rows, the block grid's 9x6 panel, its first
+/// slot the disk and the other 53 the view.
+const PORTABLE_GRID_TITLE: &str = "Portable Grid";
+const PORTABLE_GRID_ROWS: u8 = 6;
 
 /// The title the wireless grid's menu shows (upstream's `ContentNames.WIRELESS_GRID`).
 const WIRELESS_GRID_TITLE: &str = "Wireless Grid";
@@ -205,11 +269,36 @@ struct Keys {
     storage_blocks: [BlockKey; 5],
     /// The five blocks' items, whose component carries their storage.
     storage_block_items: [ItemKey; 5],
+    /// The 15 dyed grids (slice 31): the same grid, one per colour, so each
+    /// needs its own key for the kind lookup, the block-entity type and its
+    /// 54-slot menu.
+    dyed_grids: [BlockKey; 15],
+    /// The 15 dyed cables (slice 34) with their dye: the same cable, and the
+    /// dye its connection rule reads (a dyed cable joins only its own colour or
+    /// the default one).
+    dyed_cables: [(BlockKey, &'static str); 15],
+    /// The 15 dyed controllers (slice 35): the same controller, one per colour,
+    /// each its own block for the block-entity type and the energy buffer.
+    dyed_controllers: [BlockKey; 15],
+    /// The 15 dyed detectors (slice 36): the same detector, one per colour,
+    /// each its own block for the block-entity type and the `powered` state.
+    dyed_detectors: [BlockKey; 15],
+    /// The 15 dyed crafting grids and 15 dyed pattern grids (slice 32): the
+    /// same two menus, one per colour, each with its own matrix container.
+    dyed_crafting_grids: [BlockKey; 15],
+    dyed_pattern_grids: [BlockKey; 15],
     /// The five storage disk items, upstream's `ItemStorageVariant`. Which one a
     /// stack is decides its capacity (`runtime::disk_capacity`); a drive takes
     /// any of them.
     disks: [ItemKey; 5],
     wireless_grid: ItemKey,
+    portable_grid: BlockKey,
+    portable_grid_item: ItemKey,
+    crafting_grid: BlockKey,
+    crafting_grid_item: ItemKey,
+    pattern_grid: BlockKey,
+    pattern_grid_item: ItemKey,
+    pattern_item: ItemKey,
     range_upgrade: ItemKey,
     creative_range_upgrade: ItemKey,
     speed_upgrade: ItemKey,
@@ -237,9 +326,39 @@ impl Keys {
             (self.relay, Kind::Relay),
             (self.detector, Kind::Detector),
             (self.monitor, Kind::StorageMonitor),
+            (self.portable_grid, Kind::PortableGrid),
+            (self.crafting_grid, Kind::CraftingGrid),
+            (self.pattern_grid, Kind::PatternGrid),
         ]
         .into_iter()
         .find_map(|(key, kind)| (key == block).then_some(kind))
+        .or_else(|| {
+            self.dyed_controllers
+                .contains(&block)
+                .then_some(Kind::Controller)
+        })
+        .or_else(|| {
+            self.dyed_detectors
+                .contains(&block)
+                .then_some(Kind::Detector)
+        })
+        .or_else(|| {
+            self.dyed_cables
+                .iter()
+                .any(|(key, _)| *key == block)
+                .then_some(Kind::Cable)
+        })
+        .or_else(|| self.dyed_grids.contains(&block).then_some(Kind::Grid))
+        .or_else(|| {
+            self.dyed_crafting_grids
+                .contains(&block)
+                .then_some(Kind::CraftingGrid)
+        })
+        .or_else(|| {
+            self.dyed_pattern_grids
+                .contains(&block)
+                .then_some(Kind::PatternGrid)
+        })
         .or_else(|| {
             self.storage_blocks
                 .contains(&block)
@@ -253,6 +372,7 @@ impl Keys {
             (self.importer_item, Kind::Importer),
             (self.exporter_item, Kind::Exporter),
             (self.transmitter_item, Kind::WirelessTransmitter),
+            (self.portable_grid_item, Kind::PortableGrid),
         ]
         .into_iter()
         .find_map(|(key, kind)| (key == item).then_some(kind))
@@ -269,6 +389,7 @@ impl Keys {
             Kind::Importer => Some(self.importer_item),
             Kind::Exporter => Some(self.exporter_item),
             Kind::WirelessTransmitter => Some(self.transmitter_item),
+            Kind::PortableGrid => Some(self.portable_grid_item),
             Kind::Controller
             | Kind::Cable
             | Kind::DiskDrive
@@ -278,6 +399,8 @@ impl Keys {
             | Kind::Relay
             | Kind::Detector
             | Kind::StorageMonitor
+            | Kind::CraftingGrid
+            | Kind::PatternGrid
             // A storage block's contents ride on its item through the storage
             // component, not through the machine-slots carry path.
             | Kind::StorageBlock => None,
@@ -311,6 +434,12 @@ pub(crate) fn register(registrar: &mut dyn Registrar, _cx: &RegistrationContext)
         monitor: registrar.block_key(MONITOR),
         storage_blocks: STORAGE_BLOCKS.map(|id| registrar.block_key(id)),
         storage_block_items: STORAGE_BLOCKS.map(|id| registrar.item_key(id)),
+        dyed_grids: runtime::DYED_GRIDS.map(|id| registrar.block_key(id)),
+        dyed_cables: runtime::DYED_CABLES.map(|(id, color)| (registrar.block_key(id), color)),
+        dyed_controllers: runtime::DYED_CONTROLLERS.map(|id| registrar.block_key(id)),
+        dyed_detectors: runtime::DYED_DETECTORS.map(|id| registrar.block_key(id)),
+        dyed_crafting_grids: runtime::DYED_CRAFTING_GRIDS.map(|id| registrar.block_key(id)),
+        dyed_pattern_grids: runtime::DYED_PATTERN_GRIDS.map(|id| registrar.block_key(id)),
         disks: [
             registrar.item_key(DISK),
             registrar.item_key(DISK_4K),
@@ -319,6 +448,13 @@ pub(crate) fn register(registrar: &mut dyn Registrar, _cx: &RegistrationContext)
             registrar.item_key(DISK_CREATIVE),
         ],
         wireless_grid: registrar.item_key(WIRELESS_GRID),
+        portable_grid: registrar.block_key(PORTABLE_GRID),
+        portable_grid_item: registrar.item_key(PORTABLE_GRID),
+        crafting_grid: registrar.block_key(CRAFTING_GRID),
+        crafting_grid_item: registrar.item_key(CRAFTING_GRID),
+        pattern_grid: registrar.block_key(PATTERN_GRID),
+        pattern_grid_item: registrar.item_key(PATTERN_GRID),
+        pattern_item: registrar.item_key(PATTERN_ITEM),
         range_upgrade: registrar.item_key(RANGE_UPGRADE),
         creative_range_upgrade: registrar.item_key(CREATIVE_RANGE_UPGRADE),
         speed_upgrade: registrar.item_key(SPEED_UPGRADE),
@@ -329,6 +465,7 @@ pub(crate) fn register(registrar: &mut dyn Registrar, _cx: &RegistrationContext)
     };
     let _ = KEYS.set(keys);
     registrar.item_part(keys.wireless_grid, WirelessGrid);
+    registrar.item_part(keys.portable_grid_item, PortableGrid);
     // The three blocks that keep their own slots on their item: a placed
     // machine takes back what its item carried (`BlockItemExtension
     // .onBlockPlacedBy`, here because the engine merges `block_entity_data`
@@ -353,11 +490,21 @@ pub(crate) fn register(registrar: &mut dyn Registrar, _cx: &RegistrationContext)
     // `Capabilities.Energy.ITEM`), so an FE charger fills the same buffer the
     // port's own charges drain.
     registrar.item_capability(&ITEM_ENERGY, WIRELESS_GRID, |_, place| {
-        Some(Box::new(GridBattery(place.clone())))
+        Some(Box::new(GridBattery(
+            place.clone(),
+            runtime::WIRELESS_GRID_CAPACITY,
+        )))
+    });
+    registrar.item_capability(&ITEM_ENERGY, PORTABLE_GRID, |_, place| {
+        Some(Box::new(GridBattery(
+            place.clone(),
+            runtime::PORTABLE_GRID_CAPACITY,
+        )))
     });
     registrar.menu_part(TRANSMITTER_MENU, Upgrades);
     registrar.menu_part(IMPORTER_MENU, MachineSlots);
     registrar.menu_part(EXPORTER_MENU, MachineSlots);
+    registrar.menu_part(DETECTOR_MENU, DetectorFilter);
     // The in-place disk upgrade's crafting kind (slice 12): a smaller disk plus
     // the bigger tier's storage part. Registering it here reads the three
     // `refinedstorage:storage_disk_upgrade` files as this mod's recipes instead
@@ -369,42 +516,51 @@ pub(crate) fn register(registrar: &mut dyn Registrar, _cx: &RegistrationContext)
         upgrade_keys.push((variant.part, registrar.item_key(variant.part)));
     }
     registrar.register_crafting_recipe_serializer(UPGRADE_KIND, UpgradeKind { keys: upgrade_keys });
+    let mut be_blocks = vec![
+        CONTROLLER,
+        CABLE,
+        DISK_DRIVE,
+        GRID,
+        TRANSMITTER,
+        IMPORTER,
+        EXPORTER,
+        EXTERNAL_STORAGE,
+        INTERFACE,
+        RELAY,
+        DETECTOR,
+        MONITOR,
+        STORAGE_BLOCKS[0],
+        STORAGE_BLOCKS[1],
+        STORAGE_BLOCKS[2],
+        STORAGE_BLOCKS[3],
+        STORAGE_BLOCKS[4],
+        PORTABLE_GRID,
+        CRAFTING_GRID,
+        PATTERN_GRID,
+    ];
+    be_blocks.extend(runtime::DYED_GRIDS);
+    be_blocks.extend(runtime::DYED_CABLES.map(|(id, _)| id));
+    be_blocks.extend(runtime::DYED_CONTROLLERS);
+    be_blocks.extend(runtime::DYED_DETECTORS);
+    be_blocks.extend(runtime::DYED_CRAFTING_GRIDS);
+    be_blocks.extend(runtime::DYED_PATTERN_GRIDS);
     let kind = registrar
         .block_entity_type(BE_TYPE)
-        .blocks(&[
-            CONTROLLER,
-            CABLE,
-            DISK_DRIVE,
-            GRID,
-            TRANSMITTER,
-            IMPORTER,
-            EXPORTER,
-            EXTERNAL_STORAGE,
-            INTERFACE,
-            RELAY,
-            DETECTOR,
-            MONITOR,
-            STORAGE_BLOCKS[0],
-            STORAGE_BLOCKS[1],
-            STORAGE_BLOCKS[2],
-            STORAGE_BLOCKS[3],
-            STORAGE_BLOCKS[4],
-        ])
+        .blocks(&be_blocks)
         .build();
     registrar
         .block_entity_part(&kind, Network)
         .expect("one Part per block-entity type");
-    for (block, slots, menu) in [
+    // The base grid and every dyed one share the 9x6 view and its menu.
+    let mut view_menus = vec![
         (keys.disk_drive, DRIVE_SLOTS, DRIVE_MENU),
         (keys.grid, GRID_SLOTS, GRID_MENU),
-    ] {
+    ];
+    view_menus.extend(keys.dyed_grids.map(|block| (block, GRID_SLOTS, GRID_MENU)));
+    for (block, slots, menu) in view_menus {
         let all: Vec<usize> = (0..slots).collect();
         // `..Default::default()` keeps a field a later game build adds from
         // breaking this literal (`cargo horizon-mod check` asks for it).
-        #[expect(
-            clippy::needless_update,
-            reason = "the update is for a field a later game build may add"
-        )]
         let container = ModContainer {
             slots,
             // No hopper reaches a grid's view or a drive's disk slots:
@@ -433,10 +589,6 @@ pub(crate) fn register(registrar: &mut dyn Registrar, _cx: &RegistrationContext)
         (keys.importer, IMPORTER_MENU),
         (keys.exporter, EXPORTER_MENU),
     ] {
-        #[expect(
-            clippy::needless_update,
-            reason = "the update is for a field a later game build may add"
-        )]
         let container = ModContainer {
             slots: MACHINE_SLOTS,
             // No hopper reaches a machine's filter or upgrade slots upstream:
@@ -465,10 +617,6 @@ pub(crate) fn register(registrar: &mut dyn Registrar, _cx: &RegistrationContext)
     // AbstractBaseBlock`), which the port records as `blocked(no-interface-facing)`.
     let all: Vec<usize> = (0..INTERFACE_SLOTS).collect();
     let buffer: Vec<usize> = (INTERFACE_FILTER_SLOTS..INTERFACE_SLOTS).collect();
-    #[expect(
-        clippy::needless_update,
-        reason = "the update is for a field a later game build may add"
-    )]
     let container = ModContainer {
         slots: INTERFACE_SLOTS,
         faces: [
@@ -488,10 +636,6 @@ pub(crate) fn register(registrar: &mut dyn Registrar, _cx: &RegistrationContext)
     // The transmitter's four upgrade slots (upstream `UpgradeContainer`,
     // `WirelessTransmitterBlockEntity`) and the menu that shows them.
     let upgrades: Vec<usize> = (0..TRANSMITTER_SLOTS).collect();
-    #[expect(
-        clippy::needless_update,
-        reason = "the update is for a field a later game build may add"
-    )]
     let container = ModContainer {
         slots: TRANSMITTER_SLOTS,
         // No hopper reaches a transmitter's upgrade slots upstream: they are
@@ -510,26 +654,98 @@ pub(crate) fn register(registrar: &mut dyn Registrar, _cx: &RegistrationContext)
         ..ModContainer::default()
     };
     registrar.block_container(&keys.transmitter, container);
+    // The detector's one filter slot (slice 39): upstream's
+    // `DetectorBlockEntity` builds `ResourceContainerImpl.createForFilter(1)`
+    // and `DetectorContainerMenu` shows it. Every detector has it, the base
+    // colour and the fifteen dyed ones (one block entity type).
+    for block in std::iter::once(keys.detector).chain(keys.dyed_detectors) {
+        let filter = vec![0];
+        let container = ModContainer {
+            slots: 1,
+            // No hopper reaches a detector's filter slot upstream: it is the
+            // menu's, and the detector's own work is its tick.
+            faces: [
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+            ],
+            inputs: filter.clone(),
+            outputs: filter,
+            menu: Some(DETECTOR_MENU.to_owned()),
+            ..ModContainer::default()
+        };
+        registrar.block_container(&block, container);
+    }
 
     // The controller's energy buffer (slice 8): the game's own FE handler on the
     // block (`Registrar::block_energy`, NeoForge's `SimpleEnergyHandler`), whose
     // amount lives in the block entity's compound under `energy`, so an FE
     // cable fills the same buffer the network draws from. Upstream's
     // `ControllerBlockEntity` is a `TransferableBlockEntityEnergy` with
-    // `CONTROLLER_CAPACITY` 1000 and the same six faces.
-    #[expect(
-        clippy::needless_update,
-        reason = "the update is for a field a later game build may add"
-    )]
-    let buffer = ModEnergyBuffer {
-        capacity: runtime::CONTROLLER_CAPACITY as i32,
-        max_insert: runtime::CONTROLLER_CAPACITY as i32,
-        max_extract: runtime::CONTROLLER_CAPACITY as i32,
+    // `CONTROLLER_CAPACITY` 1000 and the same six faces. Every controller block
+    // gets it, the base and the fifteen dyed ones (slice 35): they are one
+    // block-entity type, so a white controller holds and pays what the base does.
+    for block in std::iter::once(keys.controller).chain(keys.dyed_controllers) {
+        let buffer = ModEnergyBuffer {
+            capacity: runtime::CONTROLLER_CAPACITY as i32,
+            max_insert: runtime::CONTROLLER_CAPACITY as i32,
+            max_extract: runtime::CONTROLLER_CAPACITY as i32,
+            insert_faces: [true; 6],
+            extract_faces: [true; 6],
+            ..ModEnergyBuffer::default()
+        };
+        registrar.block_energy(&block, buffer);
+    }
+    // The portable grid's own buffer (slice 26): upstream's
+    // `AbstractPortableGridBlockEntity` is a `TransferableBlockEntityEnergy`
+    // of `PORTABLE_GRID_CAPACITY`, charged 5 FE per open, insert and extract.
+    let portable = ModEnergyBuffer {
+        capacity: runtime::PORTABLE_GRID_CAPACITY as i32,
+        max_insert: runtime::PORTABLE_GRID_CAPACITY as i32,
+        max_extract: runtime::PORTABLE_GRID_CAPACITY as i32,
         insert_faces: [true; 6],
         extract_faces: [true; 6],
         ..ModEnergyBuffer::default()
     };
-    registrar.block_energy(&keys.controller, buffer);
+    registrar.block_energy(&keys.portable_grid, portable);
+    // The crafting and pattern grids' matrices (slices 27-29): the crafting
+    // grid's nine, the pattern grid's thirty (the crafting matrix 0..8, the
+    // result 9, the pattern input 10 and output 11, the processing input
+    // 12..20 and the processing output 21..29), no face reaching them (they
+    // are the menus' inventories, as upstream's matrices are) and no menu of
+    // the block's own - the mod opens its 9x6 chest menu itself. The pattern
+    // grid's result preview (slot 9) is never written.
+    let mut matrix_containers = vec![
+        (keys.crafting_grid, runtime::CRAFTING_MATRIX),
+        (keys.pattern_grid, PATTERN_SLOTS),
+    ];
+    matrix_containers.extend(
+        keys.dyed_crafting_grids
+            .map(|block| (block, runtime::CRAFTING_MATRIX)),
+    );
+    matrix_containers.extend(keys.dyed_pattern_grids.map(|block| (block, PATTERN_SLOTS)));
+    for (block, slots) in matrix_containers {
+        let matrix: Vec<usize> = (0..slots).collect();
+        let container = ModContainer {
+            slots,
+            faces: [
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+            ],
+            inputs: matrix.clone(),
+            outputs: matrix,
+            menu: None,
+            ..ModContainer::default()
+        };
+        registrar.block_container(&block, container);
+    }
 }
 
 /// The transmitter's menu Part: its four upgrade slots take an upgrade item
@@ -633,12 +849,28 @@ impl MenuPart for MachineSlots {
     }
 }
 
+/// The detector's filter slot: one item, the resource the detector compares
+/// (upstream's `ResourceContainerImpl.createForFilter(1)`, whose stack size is
+/// one). Scoped to the menu's own container, so the player inventory keeps
+/// vanilla's rules.
+struct DetectorFilter;
+
+#[mod_api::horizon_part]
+impl MenuPart for DetectorFilter {
+    fn menu_slot_rules(&self, _host: &dyn Host, event: &mut MenuSlotRulesEvent<'_>) {
+        if event.container == MenuContainer::Main && event.slot == 0 {
+            event.max_stack = 1;
+        }
+    }
+}
+
 /// The disk's, the wireless grid's and the battery's item components
 /// (`component_types`, before content loads).
 pub(crate) fn register_component_types(event: &mut mod_api::ComponentTypesEvent<'_>) {
     event.types.push(COMPONENT.to_owned());
     event.types.push(NETWORK_LOCATION.to_owned());
     event.types.push(ENERGY_COMPONENT.to_owned());
+    event.types.push(PATTERN_COMPONENT.to_owned());
 }
 
 // --- one item as the network sees it --------------------------------------
@@ -703,6 +935,24 @@ fn resource_key(host: &dyn Host, stack: &ItemStack) -> String {
     }
 }
 
+/// The names of the item tags a resource key's item is in: the game half of
+/// the grid search's `#tag` term (`runtime::Query`). The key is
+/// [`resource_key`]'s `id#damage#components`, so only its id part resolves.
+/// Empty when the item or the tag service is unavailable.
+fn item_tag_names(host: &dyn Host, key: &str) -> Vec<String> {
+    let id = key.split('#').next().unwrap_or(key);
+    let Some(item) = Identifier::parse(id).ok().and_then(|id| host.item_key(&id)) else {
+        return Vec::new();
+    };
+    let tags = host.tags();
+    tags.item_tags(item)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|tag| tags.name(tag))
+        .map(|name| name.to_string())
+        .collect()
+}
+
 /// The five disk items in a drive's slots (upstream's `DiskInventory.isValid`
 /// accepts every `StorageDiskItem`).
 fn is_disk(stack: &ItemStack) -> bool {
@@ -711,18 +961,22 @@ fn is_disk(stack: &ItemStack) -> bool {
 
 // --- the disk's item component --------------------------------------------
 
-/// What a disk's item component saves (slice 11): its capacity and the stacks
-/// it holds.
+/// What a disk's item component saves: its capacity, the stacks it holds and
+/// each stack's last change tick, in a `times` list parallel to `stacks` (a
+/// disk saved before times were tracked has none, and reads them all as 0).
+#[derive(Debug, PartialEq)]
 struct SavedDisk {
     /// The capacity the item recorded. A component saved before slice 11 is a
     /// bare list of stacks and has none, so the disk's own item decides.
     capacity: Option<DiskCapacity>,
     stacks: Vec<Compound>,
+    times: Vec<u64>,
 }
 
 /// The component that carries a storage disk's contents and capacity:
-/// `{capacity, stacks}` in `refinedstorage:storage`, the compound shape, or —
-/// for a disk saved by 0.2.10 — the bare list of stacks this port wrote then.
+/// `{capacity, stacks, times}` in `refinedstorage:storage`, the compound
+/// shape, or — for a disk saved by 0.2.10 — the bare list of stacks this port
+/// wrote then.
 struct StorageComponent;
 
 impl Component for StorageComponent {
@@ -737,11 +991,16 @@ impl Component for StorageComponent {
             Tag::List(entries) => Some(SavedDisk {
                 capacity: None,
                 stacks: compounds(entries),
+                times: Vec::new(),
             }),
             Tag::Compound(compound) => Some(SavedDisk {
                 capacity: field(compound, "capacity").and_then(saved_capacity),
                 stacks: match field(compound, "stacks") {
                     Some(Tag::List(entries)) => compounds(entries),
+                    _ => Vec::new(),
+                },
+                times: match field(compound, "times") {
+                    Some(Tag::List(entries)) => entries.iter().filter_map(saved_time).collect(),
                     _ => Vec::new(),
                 },
             }),
@@ -751,13 +1010,40 @@ impl Component for StorageComponent {
 
     fn encode(&self, value: SavedDisk) -> Tag {
         let capacity = value.capacity.map_or(0, DiskCapacity::saved);
+        let stacks: Vec<Tag> = value.stacks.into_iter().map(Tag::Compound).collect();
+        let times: Vec<Tag> = value
+            .times
+            .into_iter()
+            .map(|time| Tag::Long(time as i64))
+            .collect();
         Tag::Compound(Compound::from([
             ("capacity".into(), Tag::Long(capacity as i64)),
-            (
-                "stacks".into(),
-                Tag::List(value.stacks.into_iter().map(Tag::Compound).collect()),
-            ),
+            ("stacks".into(), Tag::List(stacks)),
+            ("times".into(), Tag::List(times)),
         ]))
+    }
+}
+
+/// The encoded pattern's state on the pattern item: the runtime's stable
+/// pattern text (`EncodedPattern::to_state`).
+struct PatternComponent;
+
+impl Component for PatternComponent {
+    type Value = String;
+
+    fn id(&self) -> &str {
+        PATTERN_COMPONENT
+    }
+
+    fn decode(&self, value: &Tag) -> Option<String> {
+        match value {
+            Tag::String(state) => Some(state.to_string_lossy()),
+            _ => None,
+        }
+    }
+
+    fn encode(&self, value: String) -> Tag {
+        Tag::String(value.as_str().into())
     }
 }
 
@@ -784,6 +1070,38 @@ fn saved_capacity(tag: &Tag) -> Option<DiskCapacity> {
     Some(DiskCapacity::from_saved(saved))
 }
 
+/// A saved modification time: a non-negative tick (a disk without times has
+/// none).
+fn saved_time(tag: &Tag) -> Option<u64> {
+    match tag {
+        Tag::Byte(time) => u64::try_from(*time).ok(),
+        Tag::Short(time) => u64::try_from(*time).ok(),
+        Tag::Int(time) => u64::try_from(*time).ok(),
+        Tag::Long(time) => u64::try_from(*time).ok(),
+        _ => None,
+    }
+}
+
+/// The saved stacks and their times, paired by saved index: a stack that does
+/// not decode is dropped with its time, never shifting the rest.
+fn stored_with_times(
+    host: &dyn Host,
+    stacks: &[Compound],
+    times: &[u64],
+) -> (Vec<Net>, Vec<(String, u64)>) {
+    let mut stored = Vec::new();
+    let mut stamped = Vec::new();
+    for (index, entry) in stacks.iter().enumerate() {
+        let Some(stack) = ItemStack::from_nbt(host, entry) else {
+            continue;
+        };
+        let net = Net::of(host, &stack);
+        stamped.push((net.key(), times.get(index).copied().unwrap_or(0)));
+        stored.push(net);
+    }
+    (stored, stamped)
+}
+
 /// A disk item's capacity and contents. The capacity is the item's own
 /// (upstream's `ItemStorageVariant`, which is what decides a disk's size), cut
 /// to what the component records when it records less; an item with no
@@ -803,37 +1121,61 @@ fn read_disk(host: &dyn Host, stack: &ItemStack) -> Disk<Net> {
         DiskCapacity::Unlimited => Disk::unlimited(),
     };
     if let Some(saved) = saved {
-        let stored: Vec<Net> = saved
-            .stacks
-            .iter()
-            .filter_map(|entry| ItemStack::from_nbt(host, entry))
-            .map(|stack| Net::of(host, &stack))
-            .collect();
+        let (stored, times) = stored_with_times(host, &saved.stacks, &saved.times);
         disk.set_entries(stored);
+        disk.set_times(times);
     }
     disk
 }
 
-/// Write a disk's contents and capacity into its item component (an empty disk
-/// loses the component rather than keeping an empty list; its item still names
-/// its capacity).
+/// A disk's saved stacks and their times, parallel lists: a stack that cannot
+/// be saved is dropped with its time, never shifting the rest.
+fn saved_stacks(host: &dyn Host, disk: &Disk<Net>) -> (Vec<Compound>, Vec<u64>) {
+    let mut stacks: Vec<Compound> = Vec::new();
+    let mut times: Vec<u64> = Vec::new();
+    for entry in disk.entries() {
+        if let Some(saved) = entry.stack().to_nbt(host) {
+            stacks.push(saved);
+            times.push(disk.time(&entry.key()));
+        }
+    }
+    (stacks, times)
+}
+
+/// Write a disk's contents, capacity and times into its item component (an
+/// empty disk loses the component rather than keeping an empty list; its item
+/// still names its capacity).
 fn write_disk(host: &dyn Host, stack: &mut ItemStack, disk: &Disk<Net>) {
     if disk.entries().is_empty() {
         stack.remove(&StorageComponent);
         return;
     }
-    let entries: Vec<Compound> = disk
-        .entries()
-        .iter()
-        .filter_map(|entry| entry.stack().to_nbt(host))
-        .collect();
+    let (stacks, times) = saved_stacks(host, disk);
     let _ = stack.set(
         &StorageComponent,
         SavedDisk {
             capacity: Some(disk.capacity()),
-            stacks: entries,
+            stacks,
+            times,
         },
     );
+}
+
+/// Stamp a disk list with the level's game time before it is mutated: the tick
+/// a resource's change is recorded at. It is the persistent world clock (not
+/// this session's tick count), so a time saved yesterday still orders before
+/// one saved today.
+fn stamp(host: &dyn Host, disks: &mut [Disk<Net>]) {
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let Some(now) = level.game_time(host) else {
+        return;
+    };
+    let now = u64::try_from(now).unwrap_or(0);
+    for disk in disks {
+        disk.set_clock(now);
+    }
 }
 
 // --- the storage block (slice 17) ------------------------------------------
@@ -843,6 +1185,32 @@ fn write_disk(host: &dyn Host, stack: &mut ItemStack, disk: &Disk<Net>) {
 /// the port's stand-in is the block entity's own compound, which the API can
 /// write transactionally through `BlockEntityRef::merge_data`.
 const STORAGE_BLOCK_KEY: &str = "RefinedStorageStorage";
+/// The saved-data key holding a storage block's modification times, parallel
+/// to [`STORAGE_BLOCK_KEY`]'s stacks (a block saved before times has none).
+const STORAGE_BLOCK_TIMES_KEY: &str = "RefinedStorageStorageTimes";
+
+/// The saved-data key holding a storage block's filter (upstream's filter
+/// container, saved by `FilterWithFuzzyMode` as `rf`): a string list of
+/// resource ids. The pin has no filter widget, so this is the write route (the
+/// detector's saved-compound shape), read on every storage access.
+const STORAGE_FILTER_KEY: &str = "StorageFilter";
+/// The saved-data key holding the filter's mode (upstream's `fim` int,
+/// `FilterModeSettings`): this port saves `allow`/`block` strings, as the
+/// detector saves its mode. Missing means upstream's default (`block`).
+const STORAGE_FILTER_MODE_KEY: &str = "StorageFilterMode";
+/// The saved-data keys of a storage block's configuration, upstream's own
+/// (`StorageConfigurationContainerImpl`): `am` access mode int
+/// (`AccessModeSettings`), `ve` void excess, `pri`/`epri` insert/extract
+/// priorities, and `fm` for the filter's fuzzy mode (`FilterWithFuzzyMode`).
+const STORAGE_ACCESS_KEY: &str = "am";
+const STORAGE_VOID_EXCESS_KEY: &str = "ve";
+const STORAGE_INSERT_PRIORITY_KEY: &str = "pri";
+const STORAGE_EXTRACT_PRIORITY_KEY: &str = "epri";
+const STORAGE_FUZZY_KEY: &str = "fm";
+/// Every network block's redstone mode: upstream `RedstoneModeSettings`'s
+/// saved int on the block entity (`rm`: 0 IGNORE, 1 HIGH, 2 LOW) - the drive's
+/// and the grid's alike.
+const REDSTONE_MODE_KEY: &str = "rm";
 
 /// One storage block in a network, read from its block entity's saved data.
 /// Its capacity is fixed by the block's tier, never by a component the player
@@ -850,6 +1218,204 @@ const STORAGE_BLOCK_KEY: &str = "RefinedStorageStorage";
 struct LiveStorageBlock {
     pos: [i32; 3],
     disk: Disk<Net>,
+}
+
+/// A storage block's saved filter (upstream's filter container plus mode, saved
+/// as `rf`/`fm`/`fim` by `FilterWithFuzzyMode` and the configuration container):
+/// a string list under [`STORAGE_FILTER_KEY`], at most
+/// [`runtime::STORAGE_FILTER_ENTRIES`], read under [`STORAGE_FILTER_MODE_KEY`]. A
+/// missing list and mode are upstream's default (block nothing). Read from the
+/// block entity every time the storage is, so a filter written after the disk
+/// cache was filled applies at once.
+fn storage_filter_at(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> StorageFilter {
+    let Some(entity) = host.block_entity(level, pos) else {
+        return StorageFilter::default();
+    };
+    let Some(data) = entity.data(host) else {
+        return StorageFilter::default();
+    };
+    storage_filter_of(&data)
+}
+
+/// The filter entries and mode in a block's saved compound (the storage
+/// block's and the drive's alike): a missing list and mode are upstream's
+/// default (block nothing).
+fn storage_filter_of(data: &Compound) -> StorageFilter {
+    let entries = match field(data, STORAGE_FILTER_KEY) {
+        Some(Tag::List(entries)) => entries
+            .iter()
+            .filter_map(|entry| match entry {
+                Tag::String(id) => Some(id.to_string_lossy()),
+                _ => None,
+            })
+            .take(runtime::STORAGE_FILTER_ENTRIES)
+            .collect(),
+        _ => Vec::new(),
+    };
+    let mode = match field(data, STORAGE_FILTER_MODE_KEY) {
+        Some(Tag::String(name)) => {
+            StorageFilterMode::from_name(&name.to_string_lossy()).unwrap_or_default()
+        }
+        _ => StorageFilterMode::default(),
+    };
+    StorageFilter::new(entries, mode)
+}
+
+/// One storage block's saved configuration, read where the block lies: the
+/// access mode, void excess, both priorities, the filter's fuzzy mode and the
+/// redstone mode upstream keeps on every network block entity.
+fn storage_block_config_at(
+    host: &dyn Host,
+    level: LevelRef,
+    pos: [i32; 3],
+) -> runtime::StorageBlockConfig {
+    let Some(entity) = host.block_entity(level, pos) else {
+        return runtime::StorageBlockConfig::default();
+    };
+    let Some(data) = entity.data(host) else {
+        return runtime::StorageBlockConfig::default();
+    };
+    storage_block_config_of(&data)
+}
+
+/// A storage block's configuration in one compound: its storage settings and
+/// the `rm` redstone int the drive and the grid read.
+fn storage_block_config_of(data: &Compound) -> runtime::StorageBlockConfig {
+    runtime::StorageBlockConfig {
+        storage: storage_config_of(data),
+        redstone: redstone_mode_of(data),
+    }
+}
+
+/// The configuration in a storage block's saved compound. A missing key is
+/// upstream's default; the extract priority falls back to the insert one, as
+/// upstream's load does for a block saved before the two were split.
+fn storage_config_of(data: &Compound) -> runtime::StorageConfig {
+    let access = match field(data, STORAGE_ACCESS_KEY) {
+        Some(Tag::Int(value)) => runtime::AccessMode::from_saved(*value),
+        _ => runtime::AccessMode::default(),
+    };
+    let flag = |name: &str| matches!(field(data, name), Some(Tag::Byte(1)));
+    let insert_priority = match field(data, STORAGE_INSERT_PRIORITY_KEY) {
+        Some(Tag::Int(value)) => *value,
+        _ => 0,
+    };
+    let extract_priority = match field(data, STORAGE_EXTRACT_PRIORITY_KEY) {
+        Some(Tag::Int(value)) => *value,
+        _ => insert_priority,
+    };
+    runtime::StorageConfig {
+        access,
+        void_excess: flag(STORAGE_VOID_EXCESS_KEY),
+        insert_priority,
+        extract_priority,
+        fuzzy: flag(STORAGE_FUZZY_KEY),
+    }
+}
+
+/// The configuration as one readout line fragment (the storage block's info
+/// line and the `/refinedstorage storage` reply).
+fn storage_config_text(config: &runtime::StorageConfig) -> String {
+    let on_off = |value: bool| if value { "on" } else { "off" };
+    format!(
+        "access {}, void {}, priority insert {} extract {}, fuzzy {}",
+        config.access.as_str(),
+        on_off(config.void_excess),
+        config.insert_priority,
+        config.extract_priority,
+        on_off(config.fuzzy),
+    )
+}
+
+/// The storage block's whole configuration as one readout line fragment: the
+/// storage settings, then the redstone mode that gates the block.
+fn storage_block_config_text(config: &runtime::StorageBlockConfig) -> String {
+    format!(
+        "{}, redstone {}",
+        storage_config_text(&config.storage),
+        config.redstone.as_str()
+    )
+}
+
+/// A drive's own configuration line fragment (the `/refinedstorage drive`
+/// reply): the settings that command reads and writes, and the filter entries
+/// it holds (appended last so an older assertion's substring still matches).
+fn drive_config_text(config: &runtime::DriveConfig) -> String {
+    let on_off = |value: bool| if value { "on" } else { "off" };
+    format!(
+        "access {}, void {}, priority insert {} extract {}, filter {}, fuzzy {}, entries [{}], \
+         redstone {}",
+        config.config.access.as_str(),
+        on_off(config.config.void_excess),
+        config.config.insert_priority,
+        config.config.extract_priority,
+        config.filter.mode().as_str(),
+        on_off(config.config.fuzzy),
+        config.filter.entries().join(", "),
+        config.redstone.as_str(),
+    )
+}
+
+/// One drive's saved configuration, read from a loaded block entity: the
+/// storage settings under upstream's `am`/`ve`/`pri`/`epri`/`fm` and the filter
+/// entries under this port's storage filter keys (the same vocabulary the
+/// storage block's configuration uses).
+fn drive_config_of(host: &dyn Host, entity: BlockEntityRef) -> runtime::DriveConfig {
+    let Some(data) = entity.data(host) else {
+        return runtime::DriveConfig::default();
+    };
+    drive_config_from(&data)
+}
+
+/// A drive's saved configuration in one compound: the storage settings, the
+/// filter and the redstone mode (the drive's tick reads it from its own saved
+/// data, where a block entity is out of the world during its tick).
+fn drive_config_from(data: &Compound) -> runtime::DriveConfig {
+    runtime::DriveConfig {
+        config: storage_config_of(data),
+        filter: storage_filter_of(data),
+        redstone: redstone_mode_of(data),
+    }
+}
+
+/// A network block's redstone mode from its saved int: a missing or unknown
+/// value is IGNORE, upstream's fresh-block default (and its switch's fallback).
+fn redstone_mode_of(data: &Compound) -> runtime::RedstoneMode {
+    match field(data, REDSTONE_MODE_KEY) {
+        Some(Tag::Int(value)) => runtime::RedstoneMode::from_saved(*value),
+        _ => runtime::RedstoneMode::default(),
+    }
+}
+
+/// One drive's saved configuration, read where the block lies.
+fn drive_config_at(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> runtime::DriveConfig {
+    host.block_entity(level, pos)
+        .map(|entity| drive_config_of(host, entity))
+        .unwrap_or_default()
+}
+
+/// A grid's saved configuration in one compound: upstream keeps the redstone
+/// mode on every network block entity, so the grid's is the same `rm` int the
+/// drive reads.
+fn grid_config_from(data: &Compound) -> runtime::GridConfig {
+    runtime::GridConfig {
+        redstone: redstone_mode_of(data),
+    }
+}
+
+/// The saved payload of a grid's configuration write: upstream's `rm` int.
+fn grid_config_data(config: &runtime::GridConfig) -> Compound {
+    let mut payload = Compound::new();
+    payload.insert(REDSTONE_MODE_KEY.into(), Tag::Int(config.redstone.saved()));
+    payload
+}
+
+/// One grid's saved configuration, read where the block lies.
+fn grid_config_at(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> runtime::GridConfig {
+    host.block_entity(level, pos)
+        .and_then(|entity| entity.data(host))
+        .map(|data| grid_config_from(&data))
+        .unwrap_or_default()
 }
 
 /// The four-tier storage of `net`, read where the blocks lie. Unlike a drive's
@@ -869,6 +1435,15 @@ fn live_blocks(
         };
         let capacity = runtime::storage_block_disk_capacity(STORAGE_BLOCKS[tier])
             .expect("every storage block id has a capacity");
+        let filter = storage_filter_at(host, level, pos);
+        let config = storage_block_config_at(host, level, pos);
+        // Upstream's node activeness (`calculateActive`): a storage block
+        // whose redstone mode does not match its input is not part of the
+        // network's storage, so a grid lists none of its items and refuses a
+        // deposit into it.
+        if !config.is_active(level.has_neighbor_signal(host, pos)) {
+            continue;
+        }
         let disk = with_core(|core| {
             core.blocks
                 .get(&(dimension.to_owned(), pos))
@@ -878,33 +1453,49 @@ fn live_blocks(
                     let data = entity.data(host)?;
                     let mut disk = Disk::with_capacity(capacity);
                     if let Some(Tag::List(entries)) = field(&data, STORAGE_BLOCK_KEY) {
-                        let stored: Vec<Net> = compounds(entries)
-                            .iter()
-                            .filter_map(|entry| ItemStack::from_nbt(host, entry))
-                            .map(|stack| Net::of(host, &stack))
-                            .collect();
+                        let times = saved_times(&data);
+                        let (stored, stamped) =
+                            stored_with_times(host, &compounds(entries), &times);
                         disk.set_entries(stored);
+                        disk.set_times(stamped);
                     }
                     core.blocks
                         .insert((dimension.to_owned(), pos), disk.clone());
                     Some(disk)
                 })
         })
-        .unwrap_or_else(|| Disk::with_capacity(capacity));
+        .unwrap_or_else(|| Disk::with_capacity(capacity))
+        .with_filter(filter);
+        let disk = config.apply(disk);
         out.push(LiveStorageBlock { pos, disk });
     }
     out
 }
 
-/// The saved payload of a storage block's disk: an empty list clears it.
+/// The saved payload of a storage block's disk: an empty list clears it. The
+/// times travel in a second list, parallel to the stacks (a block saved before
+/// times were tracked has none).
 fn storage_block_data(host: &dyn Host, disk: &Disk<Net>) -> Compound {
-    let stacks: Vec<Tag> = disk
-        .entries()
-        .iter()
-        .filter_map(|entry| entry.stack().to_nbt(host))
-        .map(Tag::Compound)
-        .collect();
-    Compound::from([(STORAGE_BLOCK_KEY.into(), Tag::List(stacks))])
+    let mut stacks: Vec<Tag> = Vec::new();
+    let mut times: Vec<Tag> = Vec::new();
+    for entry in disk.entries() {
+        if let Some(saved) = entry.stack().to_nbt(host) {
+            stacks.push(Tag::Compound(saved));
+            times.push(Tag::Long(disk.time(&entry.key()) as i64));
+        }
+    }
+    Compound::from([
+        (STORAGE_BLOCK_KEY.into(), Tag::List(stacks)),
+        (STORAGE_BLOCK_TIMES_KEY.into(), Tag::List(times)),
+    ])
+}
+
+/// A saved time list, parallel to a saved stack list.
+fn saved_times(data: &Compound) -> Vec<u64> {
+    match field(data, STORAGE_BLOCK_TIMES_KEY) {
+        Some(Tag::List(entries)) => entries.iter().filter_map(saved_time).collect(),
+        _ => Vec::new(),
+    }
 }
 
 /// Write back every storage block whose contents changed, in the same
@@ -1076,6 +1667,7 @@ fn carry_storage(source: &ItemStack, to: &mut ItemStack, capacity: DiskCapacity)
         SavedDisk {
             capacity: Some(capacity),
             stacks: saved.stacks,
+            times: saved.times,
         },
     );
 }
@@ -1199,7 +1791,7 @@ fn with_battery(mut stack: ItemStack, energy: u32) -> ItemStack {
 /// The grid's own buffer as the item energy capability answers it (NeoForge's
 /// `Capabilities.Energy.ITEM`, the port's fifth capability), so an FE charger
 /// fills the same component the port's own charges drain.
-struct GridBattery(ItemPlace);
+struct GridBattery(ItemPlace, u32);
 
 impl mod_api::EnergyHandler for GridBattery {
     fn amount(&self, host: &mut dyn ServerHost) -> u32 {
@@ -1207,12 +1799,12 @@ impl mod_api::EnergyHandler for GridBattery {
     }
 
     fn capacity(&self, _: &mut dyn ServerHost) -> u32 {
-        runtime::WIRELESS_GRID_CAPACITY
+        self.1
     }
 
     fn insert(&self, host: &mut dyn ServerHost, tx: &mod_api::Transaction, amount: u32) -> u32 {
         let held = self.amount(host);
-        let went = amount.min(runtime::WIRELESS_GRID_CAPACITY.saturating_sub(held));
+        let went = amount.min(self.1.saturating_sub(held));
         match went {
             0 => 0,
             went if store_battery(host, tx, &self.0, held + went) => went,
@@ -1482,7 +2074,7 @@ fn show_wireless_grid(
     with_core(|core| {
         core.menus.insert(
             (uuid, window),
-            OpenGrid {
+            OpenGrid::Wireless {
                 binding: binding.clone(),
                 view: items,
                 hand,
@@ -1533,6 +2125,11 @@ struct LiveDisk {
     slot: usize,
     item: ItemStack,
     disk: Disk<Net>,
+    /// The drive's saved configuration: every disk it holds is read under it
+    /// (upstream's `StorageConfigurationContainer` applies to the drive's one
+    /// storage node). Kept beside the raw disk so the write-back compares the
+    /// contents, not the settings.
+    config: runtime::DriveConfig,
 }
 
 /// Every storage disk of `net`, read from the drives' own slots in `level`.
@@ -1542,6 +2139,7 @@ fn live_disks(host: &dyn Host, level: LevelRef, net: &runtime::Network) -> Vec<L
         let Some(entity) = host.block_entity(level, drive) else {
             continue;
         };
+        let config = drive_config_of(host, entity);
         for slot in 0..DRIVE_SLOTS {
             let Ok(Some(item)) = entity.item_slot(host, slot as u32) else {
                 continue;
@@ -1555,22 +2153,28 @@ fn live_disks(host: &dyn Host, level: LevelRef, net: &runtime::Network) -> Vec<L
                 slot,
                 item,
                 disk,
+                config: config.clone(),
             });
         }
     }
     out
 }
 
-/// What a set of live disks holds, as the runtime's network functions take it.
+/// What a set of live disks holds, as the runtime's network functions take it:
+/// each disk under its drive's saved configuration and filter.
 fn disks_of(live: &[LiveDisk]) -> Vec<Disk<Net>> {
-    live.iter().map(|disk| disk.disk.clone()).collect()
+    live.iter()
+        .map(|disk| disk.config.apply(disk.disk.clone()))
+        .collect()
 }
 
 /// Write every disk whose contents changed back into its item, and that item
 /// into the drive's slot, inside a transaction the caller already opened: a
 /// machine's
 /// work pass moves items out of a neighbour and puts the disks back in one go,
-/// so a failure between the two cannot lose them.
+/// so a failure between the two cannot lose them. Only the contents are
+/// compared: the drive's configuration rides on the disk the network used, not
+/// on what the item saves.
 fn write_back_in(
     host: &mut dyn ServerHost,
     tx: &mod_api::Transaction,
@@ -1579,7 +2183,7 @@ fn write_back_in(
     disks: &[Disk<Net>],
 ) {
     for (disk, entries) in live.iter().zip(disks.iter()) {
-        if &disk.disk == entries {
+        if disk.disk.entries() == entries.entries() && disk.disk.times() == entries.times() {
             continue;
         }
         let mut item = disk.item.clone();
@@ -1611,6 +2215,44 @@ fn facing_in(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<Face> {
         .block_property(host, pos, "facing")
         .as_deref()
         .and_then(Face::from_property)
+}
+
+/// The `direction` state of a detector in `level`: the face it points at
+/// (upstream's own property name on `AbstractDirectionalBlock`; `facing` is the
+/// transmitter's and the machines').
+fn direction_in(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> Option<Face> {
+    level
+        .block_property(host, pos, "direction")
+        .as_deref()
+        .and_then(Face::from_property)
+}
+
+/// The network kind of a block state handle: a Part's redstone events carry a
+/// state, not a position, and `state_block` is a registry read (no world
+/// access), so this works from `is_signal_source`'s bare `LevelHost`.
+fn kind_of_state(level: &dyn LevelHost, state: BlockState) -> Option<Kind> {
+    level.state_block(state).and_then(Kind::from_block)
+}
+
+/// A boolean state property of a block state handle; false when the property
+/// is absent, which is never a reason to emit a signal.
+fn state_flag(level: &dyn LevelHost, state: BlockState, key: &str) -> bool {
+    state_property_of(level, state, key).as_deref() == Some("true")
+}
+
+/// One property of a block state, read from the state's own string
+/// (`minecraft:detector[direction=north,powered=false,...]`). The host a
+/// `block_signal` runs on does not implement `LevelHost::state_property` at
+/// this pin (measured: the server thread panicked with `not implemented:
+/// LevelHost::state_property` when a drive's redstone read queried a detector),
+/// while `state_string` is implemented on every host.
+fn state_property_of(level: &dyn LevelHost, state: BlockState, key: &str) -> Option<String> {
+    let text = level.state_string(state)?;
+    let properties = text.split_once('[')?.1.strip_suffix(']')?;
+    properties.split(',').find_map(|pair| {
+        let (name, value) = pair.split_once('=')?;
+        (name == key).then(|| value.to_owned())
+    })
 }
 
 /// Every external storage of `net`, read from the container each one faces.
@@ -1883,17 +2525,51 @@ fn promises_elsewhere(net: &runtime::Network, dimension: &str, place: Place) -> 
     with_core(|core| core.promises.promised_elsewhere(&key))
 }
 
-/// A wireless grid's open menu: its binding, what it currently shows and the
-/// hand the grid is in (its own energy is paid from that item).
+/// A grid's open menu: what it shows and what it moves items through.
 #[derive(Clone, Debug)]
-struct OpenGrid {
-    binding: Binding,
-    view: Vec<Option<ItemStack>>,
-    hand: Hand,
+enum OpenGrid {
+    /// A wireless grid bound to a transmitter: its network is read at the binding.
+    Wireless {
+        binding: Binding,
+        view: Vec<Option<ItemStack>>,
+        hand: Hand,
+    },
+    /// A portable grid: the disk in the holder is its whole storage, and the
+    /// buffer is the last known charge (the capability cannot answer at
+    /// `ServerTickStart`, so the block's own tick keeps it exact).
+    Portable {
+        holder: Holder,
+        view: Vec<Option<ItemStack>>,
+        stored: u32,
+    },
+    /// A crafting grid: the block it belongs to, and the last contents the
+    /// menu was written with (the matrix is the block entity's own slots).
+    Crafting {
+        dimension: String,
+        pos: [i32; 3],
+        shown: Vec<Option<ItemStack>>,
+    },
+    /// A pattern grid: the block it belongs to, and the last contents the
+    /// menu was written with (the matrix and the pattern slots are the block
+    /// entity's own).
+    Pattern {
+        dimension: String,
+        pos: [i32; 3],
+        shown: Vec<Option<ItemStack>>,
+    },
 }
 
-/// A click in a wireless grid's menu: what the click asks for, applied to the
-/// live disks and the player's own slots.
+/// Where a portable grid's disk lives: the hand holding the item form, or the
+/// in-world block's saved data. The block's dimension is fixed at the open:
+/// a later tick or click is not guaranteed to act in the block's dimension.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Holder {
+    Hand(Hand),
+    Block { dimension: String, pos: [i32; 3] },
+}
+
+/// A click in a grid's menu: what the click asks for, applied to the live disks
+/// and the player's own slots.
 pub(crate) fn on_menu_clicked(host: &mut dyn ServerHost, event: &MenuClickedEvent) {
     let uuid = event.uuid;
     let window = event.window;
@@ -1911,19 +2587,53 @@ pub(crate) fn on_menu_clicked(host: &mut dyn ServerHost, event: &MenuClickedEven
         Some(MenuSlotBacking::Player(_)) => (Region::Inventory, None),
         _ => return,
     };
-    let binding = open.binding.clone();
+    match open {
+        OpenGrid::Wireless {
+            binding,
+            view,
+            hand,
+        } => click_wireless(
+            host, event, uuid, window, menu, slot, region, view_slot, &binding, &view, hand,
+        ),
+        OpenGrid::Portable { holder, view, .. } => click_portable(
+            host, event, uuid, window, menu, slot, region, view_slot, holder, &view,
+        ),
+        OpenGrid::Crafting { .. } => click_crafting(host, event, uuid, window, menu, slot),
+        OpenGrid::Pattern { .. } => click_pattern(host, event, uuid, window, menu, slot),
+    }
+}
+
+/// A click in a wireless grid's menu.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the click's fields are read once, and grouping them would invent a type for one call"
+)]
+fn click_wireless(
+    host: &mut dyn ServerHost,
+    event: &MenuClickedEvent,
+    uuid: u128,
+    window: i32,
+    menu: MenuRef,
+    slot: usize,
+    region: Region,
+    view_slot: Option<usize>,
+    binding: &Binding,
+    view: &[Option<ItemStack>],
+    hand: Hand,
+) {
     let Some(level) = host.level(binding.dimension()) else {
         return;
     };
     let net = network_in(host, level, binding.pos());
     let storages = storages(host, level, &net);
     let mut disks = storages.disks();
+    stamp(host, &mut disks);
     let carried = menu.carried(host).flatten();
     let slot_has = match view_slot {
-        Some(index) => open.view.get(index).is_some_and(Option::is_some),
+        Some(index) => view.get(index).is_some_and(Option::is_some),
         None => menu.slot(host, slot).flatten().is_some(),
     };
-    let cursor = cursor_shape(host, &carried, view_slot, &open.view);
+    let cursor = cursor_shape(host, &carried, view_slot, view);
     let plan = plan_click(
         region,
         slot_has,
@@ -1940,14 +2650,14 @@ pub(crate) fn on_menu_clicked(host: &mut dyn ServerHost, event: &MenuClickedEven
         _ => None,
     };
     if let Some(used) = used
-        && let Err(refusal) = pay_grid(host, uuid, open.hand, used)
+        && let Err(refusal) = pay_grid(host, uuid, hand, used)
     {
         tell(
             host,
             uuid,
             &format!(
                 "Wireless grid {}: refused ({refusal}).",
-                binding_name(&binding)
+                binding_name(binding)
             ),
         );
         return;
@@ -1968,7 +2678,1724 @@ pub(crate) fn on_menu_clicked(host: &mut dyn ServerHost, event: &MenuClickedEven
             Ok::<(), mod_api::PlayerDataRefusal>(())
         });
     }
-    refresh_menu(host, uuid, window, &binding, level);
+    refresh_menu(host, uuid, window, binding, level);
+}
+
+/// A click in a portable grid's menu: its first slot moves the one disk, the
+/// other 53 move the disk's own contents, and each moving click pays 5 FE.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the click's fields are read once, and grouping them would invent a type for one call"
+)]
+fn click_portable(
+    host: &mut dyn ServerHost,
+    event: &MenuClickedEvent,
+    uuid: u128,
+    window: i32,
+    menu: MenuRef,
+    slot: usize,
+    region: Region,
+    view_slot: Option<usize>,
+    holder: Holder,
+    view: &[Option<ItemStack>],
+) {
+    let carried = menu.carried(host).flatten();
+    // Slot 0 is the disk's own, not part of the view.
+    if region == Region::View && view_slot == Some(0) {
+        click_disk_slot(
+            host,
+            uuid,
+            menu,
+            holder.clone(),
+            &menu.cursor(),
+            event.mode == 1,
+        );
+        refresh_portable(host, uuid, window);
+        return;
+    }
+    // A quick-moved storage disk belongs in the disk slot, never inside the disk.
+    if region == Region::Inventory
+        && event.mode == 1
+        && let Some(stack) = menu.slot(host, slot).flatten()
+        && runtime::is_storage_disk(&stack.item().id(&*host))
+    {
+        click_disk_slot(
+            host,
+            uuid,
+            menu,
+            holder.clone(),
+            &ItemPlace::MenuSlot { menu, slot },
+            true,
+        );
+        refresh_portable(host, uuid, window);
+        return;
+    }
+    let slot_has = match view_slot {
+        Some(index) => view.get(index).is_some_and(Option::is_some),
+        None => menu.slot(host, slot).flatten().is_some(),
+    };
+    let cursor = cursor_shape(host, &carried, view_slot, view);
+    let plan = plan_click(
+        region,
+        slot_has,
+        cursor,
+        u8::from(event.button == 1),
+        event.mode == 1,
+    );
+    // A plain cursor move in the player's own slots needs no disk: it is how
+    // the disk itself is picked up before it goes into the disk slot.
+    if matches!(plan, Plan::Inventory(_)) {
+        let click = Click {
+            player: uuid,
+            menu,
+            region,
+            slot,
+            view_slot,
+            carried: carried.as_ref(),
+        };
+        let mut none: [Disk<Net>; 0] = [];
+        apply_plan(host, &click, &plan, &mut none);
+        return;
+    }
+    let Some(disk_stack) = portable_disk(host, uuid, holder.clone()) else {
+        return;
+    };
+    let mut disks = [read_disk(&*host, &disk_stack)];
+    stamp(host, &mut disks);
+    let used = match plan {
+        Plan::Withdraw { .. } => Some(PortableUse::Extract),
+        Plan::Deposit { .. } => Some(PortableUse::Insert),
+        _ => None,
+    };
+    if let Some(used) = used
+        && let Err(refusal) = pay_portable(host, uuid, holder.clone(), used)
+    {
+        tell(host, uuid, &format!("Portable grid: refused ({refusal})."));
+        return;
+    }
+    let click = Click {
+        player: uuid,
+        menu,
+        region,
+        slot,
+        view_slot,
+        carried: carried.as_ref(),
+    };
+    apply_plan_committing(host, &click, &plan, &mut disks, |host, _tx, disks| {
+        let mut changed = disk_stack;
+        write_disk(&*host, &mut changed, &disks[0]);
+        write_holder(host, uuid, holder, Some(&changed)).is_ok()
+    });
+    refresh_portable(host, uuid, window);
+}
+
+/// A click on a portable grid's one disk slot, or a quick-move of a disk onto
+/// it: move the disk between the slot and the player (or the inventory, on a
+/// quick-move), and keep the holder and the menu in step in one transaction.
+fn click_disk_slot(
+    host: &mut dyn ServerHost,
+    uuid: u128,
+    menu: MenuRef,
+    holder: Holder,
+    source: &ItemPlace,
+    quick_move: bool,
+) {
+    let disk = portable_disk(host, uuid, holder.clone());
+    let held = match source.stack(host) {
+        None => Held::Empty,
+        Some(stack) if runtime::is_storage_disk(&stack.item().id(&*host)) => Held::Disk,
+        Some(_) => Held::Other,
+    };
+    let slot = ItemPlace::MenuSlot { menu, slot: 0 };
+    match runtime::disk_slot_plan(disk.is_some(), held, quick_move) {
+        DiskSlotPlan::Nothing => {}
+        DiskSlotPlan::Refuse => tell(host, uuid, "The disk slot takes one storage disk."),
+        DiskSlotPlan::Put => {
+            let _ = host.transaction(|host, tx| {
+                if move_between(host, tx, source, &slot, 1) == 0 {
+                    return Err(DiskRefusal::WriteRefused);
+                }
+                let one = slot.stack(host).ok_or(DiskRefusal::WriteRefused)?;
+                write_holder(host, uuid, holder, Some(&one))
+            });
+        }
+        DiskSlotPlan::Take => {
+            let _ = host.transaction(|host, tx| {
+                let Some(disk) = portable_disk(host, uuid, holder.clone()) else {
+                    return Err(DiskRefusal::WriteRefused);
+                };
+                let moved = if quick_move {
+                    let Some(player) = host.player(uuid) else {
+                        return Err(DiskRefusal::WriteRefused);
+                    };
+                    let resource = ItemResource::of(&disk);
+                    player
+                        .entity()
+                        .capability(host, &mod_api::ENTITY_ITEMS, ())
+                        .map_or(0, |handler| {
+                            handler.insert_any(host, tx, &resource, disk.count())
+                        })
+                } else {
+                    move_between(host, tx, &slot, &menu.cursor(), disk.count())
+                };
+                if moved == 0 {
+                    return Err(DiskRefusal::WriteRefused);
+                }
+                write_holder(host, uuid, holder, None)
+            });
+        }
+    }
+}
+
+/// The disk in a portable grid's slot, from wherever the holder keeps it.
+fn portable_disk(host: &mut dyn ServerHost, uuid: u128, holder: Holder) -> Option<ItemStack> {
+    let saved = match holder {
+        Holder::Hand(hand) => {
+            let stack = ItemPlace::PlayerHand { player: uuid, hand }.stack(host)?;
+            stack.get(&PortableDiskComponent)?
+        }
+        Holder::Block { dimension, pos } => {
+            let level = host.level(&dimension)?;
+            let entity = host.block_entity(level, pos)?;
+            let data = entity.data(&*host)?;
+            match field(&data, PORTABLE_DISK_KEY) {
+                Some(Tag::Compound(disk)) if !disk.is_empty() => disk.clone(),
+                _ => return None,
+            }
+        }
+    };
+    ItemStack::from_nbt(&*host, &saved)
+}
+
+/// The energy a portable grid's buffer holds, from the same place its disk is.
+fn portable_stored(host: &mut dyn ServerHost, uuid: u128, holder: &Holder) -> Option<u32> {
+    match holder {
+        Holder::Hand(hand) => {
+            let stack = ItemPlace::PlayerHand {
+                player: uuid,
+                hand: *hand,
+            }
+            .stack(host);
+            Some(stack.map_or(0, |stack| battery_of(&stack)))
+        }
+        Holder::Block { dimension, pos } => {
+            let level = host.level(dimension)?;
+            level
+                .capability(host, &ENERGY, *pos, None)
+                .map(|handler| handler.amount(host))
+        }
+    }
+}
+
+/// Save the holder's disk (or none) inside the caller's transaction.
+fn write_holder(
+    host: &mut dyn ServerHost,
+    uuid: u128,
+    holder: Holder,
+    disk: Option<&ItemStack>,
+) -> Result<(), DiskRefusal> {
+    match holder {
+        Holder::Hand(hand) => {
+            let player = host.player(uuid).ok_or(DiskRefusal::WriteRefused)?;
+            let slot = held_slot(&*host, &player, hand).ok_or(DiskRefusal::WriteRefused)?;
+            let stack = ItemPlace::PlayerHand { player: uuid, hand }
+                .stack(host)
+                .ok_or(DiskRefusal::WriteRefused)?;
+            let mut changed = stack;
+            match disk {
+                Some(disk) => {
+                    let saved = disk.to_nbt(&*host).ok_or(DiskRefusal::WriteRefused)?;
+                    changed
+                        .set(&PortableDiskComponent, saved)
+                        .map_err(|_| DiskRefusal::WriteRefused)?;
+                }
+                None => changed.remove(&PortableDiskComponent),
+            }
+            player
+                .set_inventory_slot(host, slot, Some(changed))
+                .map_err(|_| DiskRefusal::WriteRefused)
+        }
+        Holder::Block { dimension, pos } => {
+            let level = host.level(&dimension).ok_or(DiskRefusal::WriteRefused)?;
+            let entity = host
+                .block_entity(level, pos)
+                .ok_or(DiskRefusal::WriteRefused)?;
+            let value = match disk {
+                Some(disk) => Tag::Compound(disk.to_nbt(&*host).ok_or(DiskRefusal::WriteRefused)?),
+                None => Tag::Compound(Compound::new()),
+            };
+            let mut payload = Compound::new();
+            payload.insert(PORTABLE_DISK_KEY.into(), value);
+            entity
+                .merge_data(host, payload)
+                .map_err(|_| DiskRefusal::WriteRefused)?;
+            Ok(())
+        }
+    }
+}
+
+/// Pay one portable-grid use from the holder's own buffer: the item's energy
+/// component or the block's energy capability, in one transaction.
+fn pay_portable(
+    host: &mut dyn ServerHost,
+    uuid: u128,
+    holder: Holder,
+    used: PortableUse,
+) -> Result<u32, Refusal> {
+    match holder {
+        Holder::Hand(hand) => pay_portable_item(host, uuid, hand, used),
+        Holder::Block { dimension, pos } => pay_portable_block(host, &dimension, pos, used),
+    }
+}
+
+/// The item form's payment: the same shape as the wireless grid's, over the
+/// portable grid's own component buffer.
+fn pay_portable_item(
+    host: &mut dyn ServerHost,
+    uuid: u128,
+    hand: Hand,
+    used: PortableUse,
+) -> Result<u32, Refusal> {
+    let cost = used.cost();
+    let place = ItemPlace::PlayerHand { player: uuid, hand };
+    let Some(handler) = place.capability(host, &ITEM_ENERGY) else {
+        return Err(Refusal::NoItemEnergy { stored: 0, cost });
+    };
+    let stored = handler.amount(host);
+    let left = runtime::charge_portable_item(stored, used)?;
+    let took = host
+        .transaction(|host, tx| {
+            Ok::<u32, mod_api::PlayerDataRefusal>(handler.extract(host, tx, cost))
+        })
+        .unwrap_or(0);
+    if took == cost {
+        Ok(left)
+    } else {
+        Err(Refusal::NoItemEnergy { stored, cost })
+    }
+}
+
+/// The block form's payment: the block's own capability buffer.
+fn pay_portable_block(
+    host: &mut dyn ServerHost,
+    dimension: &str,
+    pos: [i32; 3],
+    used: PortableUse,
+) -> Result<u32, Refusal> {
+    let cost = used.cost();
+    let Some(level) = host.level(dimension) else {
+        return Err(Refusal::NoEnergy {
+            stored: 0,
+            usage: cost,
+        });
+    };
+    let Some(handler) = level.capability(host, &ENERGY, pos, None) else {
+        return Err(Refusal::NoEnergy {
+            stored: 0,
+            usage: cost,
+        });
+    };
+    let stored = handler.amount(host);
+    let left = runtime::charge_portable_block(stored, used)?;
+    let took = host
+        .transaction(|host, tx| {
+            Ok::<u32, mod_api::PlayerDataRefusal>(handler.extract(host, tx, cost))
+        })
+        .unwrap_or(0);
+    if took == cost {
+        Ok(left)
+    } else {
+        Err(Refusal::NoEnergy {
+            stored,
+            usage: cost,
+        })
+    }
+}
+
+/// The disk component: one storage disk saved as its item NBT.
+struct PortableDiskComponent;
+
+impl Component for PortableDiskComponent {
+    type Value = Compound;
+
+    fn id(&self) -> &str {
+        PORTABLE_DISK_COMPONENT
+    }
+
+    fn decode(&self, value: &Tag) -> Option<Compound> {
+        match value {
+            Tag::Compound(disk) if !disk.is_empty() => Some(disk.clone()),
+            _ => None,
+        }
+    }
+
+    fn encode(&self, value: Compound) -> Tag {
+        Tag::Compound(value)
+    }
+}
+
+/// Open a portable grid's 9x6 menu (slot 0 the disk, 1..53 the view), paying
+/// its 5 FE open first.
+fn open_portable_menu(host: &mut dyn ServerHost, uuid: u128, holder: Holder) {
+    if let Err(refusal) = pay_portable(host, uuid, holder.clone(), PortableUse::Open) {
+        tell(host, uuid, &format!("Portable grid: refused ({refusal})."));
+        return;
+    }
+    let items: Vec<Option<ItemStack>> = vec![None; GRID_SLOTS];
+    let opened = host.open_menu(
+        uuid,
+        PORTABLE_GRID_ROWS,
+        Text::literal(PORTABLE_GRID_TITLE),
+        items.clone(),
+        MenuReplace::InPlace,
+    );
+    let Ok(Some(window)) = opened else {
+        tell(host, uuid, "The portable grid could not open a menu.");
+        return;
+    };
+    let stored = portable_stored(host, uuid, &holder).unwrap_or(0);
+    with_core(|core| {
+        core.menus.insert(
+            (uuid, window),
+            OpenGrid::Portable {
+                holder,
+                view: items,
+                stored,
+            },
+        );
+    });
+    refresh_portable(host, uuid, window);
+}
+
+/// Rewrite a portable grid's menu from its disk: the disk in slot 0, its
+/// contents (at most 53 entries) in the rest. Nothing is sent when unchanged.
+fn refresh_portable(host: &mut dyn ServerHost, uuid: u128, window: i32) {
+    let Some(OpenGrid::Portable {
+        holder,
+        view,
+        stored: known,
+    }) = with_core(|core| core.menus.get(&(uuid, window)).cloned())
+    else {
+        return;
+    };
+    let disk = portable_disk(host, uuid, holder.clone());
+    let live = portable_stored(host, uuid, &holder);
+    let stored = live.unwrap_or(known);
+    let entries = match &disk {
+        Some(stack) if runtime::portable_active(true, stored) => {
+            let read = read_disk(&*host, stack);
+            view_with(
+                &[read],
+                &[],
+                "",
+                PORTABLE_VIEW_SLOTS,
+                |entry| host.max_stack_size(entry.stack().item()).unwrap_or(64),
+                |key| item_tag_names(host, key),
+            )
+        }
+        _ => Vec::new(),
+    };
+    let mut items: Vec<Option<ItemStack>> = vec![None; GRID_SLOTS];
+    items[0] = disk.clone();
+    for (slot, entry) in items[1..].iter_mut().zip(entries.iter()) {
+        *slot = Some(entry.stack().clone());
+    }
+    if view == items {
+        return;
+    }
+    match host.menu_set_items(uuid, window, items.clone()) {
+        Ok(()) => {
+            with_core(|core| {
+                if let Some(OpenGrid::Portable { view, stored, .. }) =
+                    core.menus.get_mut(&(uuid, window))
+                {
+                    *view = items;
+                    if let Some(live) = live {
+                        *stored = live;
+                    }
+                }
+            });
+        }
+        Err(refusal) => {
+            // Kept as a chat line: a refused update must not be recorded as sent.
+            tell(
+                host,
+                uuid,
+                &format!("Portable grid: the menu did not update ({refusal:?})."),
+            );
+        }
+    }
+}
+
+/// The portable grid item: use opens its own view; sneak-use on a block lets
+/// the placement run, which is the block form.
+struct PortableGrid;
+
+#[mod_api::horizon_part]
+impl ItemPart for PortableGrid {
+    fn use_item(
+        &self,
+        host: HostSide<'_>,
+        event: &mut UseItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        if event.stack.item() != keys().portable_grid_item {
+            return None;
+        }
+        let HostSide::Server(host) = host else {
+            return Some(InteractionResult::Success);
+        };
+        open_portable_menu(host, event.player, Holder::Hand(event.hand));
+        Some(InteractionResult::Success)
+    }
+
+    fn use_on(&self, host: HostSide<'_>, event: &mut UseOnEvent<'_>) -> Option<InteractionResult> {
+        if event.stack.item() != keys().portable_grid_item {
+            return None;
+        }
+        let HostSide::Server(host) = host else {
+            return Some(InteractionResult::Success);
+        };
+        // A click on a portable grid block is that block's own menu, opened by
+        // the block hook: the item must not open a second one over it.
+        if kind_at(host, event.pos) == Some(Kind::PortableGrid) {
+            return Some(InteractionResult::Success);
+        }
+        // Sneak-use is the placement (upstream's `PortableGridBlockItem.useOn`).
+        let sneaking = host
+            .player(event.player)
+            .and_then(|player| player.entity().is_shift_key_down(host))
+            .unwrap_or(false);
+        if sneaking {
+            return None;
+        }
+        open_portable_menu(host, event.player, Holder::Hand(event.hand));
+        Some(InteractionResult::Success)
+    }
+
+    /// A placed portable grid takes back the disk and the energy its item
+    /// carried (upstream applies the item's block entity data to the block).
+    fn on_block_placed_by(&self, host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEvent<'_>) {
+        if event.stack.item() != keys().portable_grid_item {
+            return;
+        }
+        let disk = event.stack.get(&PortableDiskComponent);
+        let energy = event.stack.get(&Battery).unwrap_or(0);
+        if disk.is_none() && energy == 0 {
+            return;
+        }
+        let Some(level) = event
+            .placer
+            .and_then(|player| player.level(&*host))
+            .or_else(|| host.level(host.dimension()))
+        else {
+            return;
+        };
+        let pos = event.pos;
+        let Some(entity) = host.block_entity(level, pos) else {
+            return;
+        };
+        let mut payload = Compound::new();
+        payload.insert(
+            PORTABLE_DISK_KEY.into(),
+            Tag::Compound(disk.unwrap_or_default()),
+        );
+        payload.insert(
+            ENERGY_KEY.into(),
+            Tag::Int(i32::try_from(energy).unwrap_or(0)),
+        );
+        if entity.merge_data(host, payload).is_err() {
+            return;
+        }
+        // The payload is the placed unit's; survival needs no write (the engine
+        // takes that unit), creative strips it only when it was the whole stack.
+        let count = event.stack.count();
+        if runtime::placed_hand(true, count) == runtime::PlacedHand::StripPlaced
+            && let Some(player) = event.placer
+            && let Some(slot) = hand_holding(host, &player, event.stack)
+        {
+            let mut stripped = event.stack.clone();
+            stripped.remove(&PortableDiskComponent);
+            stripped.remove(&Battery);
+            let _ = host.transaction(|host, _tx| {
+                player.set_inventory_slot(host, slot, Some(stripped.clone()))
+            });
+        }
+    }
+}
+
+/// The in-world portable grid's tick: its `active` state is the disk and the
+/// energy its buffer holds.
+fn portable_tick(host: &mut dyn ServerHost, pos: [i32; 3], entity: &mut ModBlockEntityView<'_>) {
+    let has_disk = matches!(field(&entity.nbt, PORTABLE_DISK_KEY), Some(Tag::Compound(disk)) if !disk.is_empty());
+    let stored = match field(&entity.nbt, ENERGY_KEY) {
+        Some(Tag::Int(stored)) => u32::try_from(*stored).unwrap_or(0),
+        _ => 0,
+    };
+    let active = runtime::portable_active(has_disk, stored);
+    // The energy capability cannot answer at ServerTickStart (no level in
+    // place), so the open views learn the buffer from the block's own tick.
+    with_core(|core| {
+        for open in core.menus.values_mut() {
+            if let OpenGrid::Portable {
+                holder: Holder::Block { pos: at, .. },
+                stored: known,
+                ..
+            } = open
+                && *at == pos
+            {
+                *known = stored;
+            }
+        }
+    });
+    let key = (host.dimension().to_owned(), pos);
+    let previous = with_core(|core| core.active.insert(key, active));
+    if previous != Some(active) {
+        host.set_block_property(pos, "active", if active { "true" } else { "false" });
+    }
+}
+
+// --- the crafting grid (slice 27) -----------------------------------------
+
+/// The matrix the crafting grid's block entity holds: its first nine container
+/// slots (upstream's `RecipeMatrixContainer`, saved with the block).
+fn matrix_of(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    slots: usize,
+) -> Vec<Option<ItemStack>> {
+    let mut matrix = vec![None; slots];
+    let Some(entity) = host.block_entity(level, pos) else {
+        return matrix;
+    };
+    for (slot, cell) in matrix.iter_mut().enumerate() {
+        *cell = entity.item_slot(&*host, slot as u32).ok().flatten();
+    }
+    matrix
+}
+
+/// One matrix cell as a place: strict, so a click on it can never spill into
+/// its neighbours.
+fn matrix_place(level: LevelRef, pos: [i32; 3], cell: usize) -> ItemPlace {
+    ItemPlace::Strict(Box::new(ItemPlace::BlockEntity {
+        level,
+        pos,
+        side: None,
+        slot: cell,
+    }))
+}
+
+/// The recipe the matrix matches now, through the engine's own crafting
+/// matcher (`LevelRef::recipe_for`): it never consumes the input.
+fn crafting_match(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    matrix: &[Option<ItemStack>],
+) -> Option<RecipeMatch> {
+    let kind = Identifier::parse("minecraft:crafting").ok()?;
+    let input = RecipeInput::Crafting {
+        width: 3,
+        height: 3,
+        slots: matrix.to_vec(),
+    };
+    level.recipe_for(&*host, &kind, &input).ok().flatten()
+}
+
+/// Open a crafting grid's 9x6 menu: the block's matrix, the result it matches
+/// and the network view.
+fn open_crafting_menu(host: &mut dyn ServerHost, uuid: u128, dimension: String, pos: [i32; 3]) {
+    let Some(level) = host.level(&dimension) else {
+        return;
+    };
+    let matrix = matrix_of(host, level, pos, runtime::CRAFTING_MATRIX);
+    let mut items: Vec<Option<ItemStack>> = vec![None; GRID_SLOTS];
+    for (slot, stack) in items.iter_mut().zip(matrix.iter()) {
+        *slot = stack.clone();
+    }
+    let opened = host.open_menu(
+        uuid,
+        CRAFTING_GRID_ROWS,
+        Text::literal(CRAFTING_GRID_TITLE),
+        items.clone(),
+        MenuReplace::InPlace,
+    );
+    let Ok(Some(window)) = opened else {
+        tell(host, uuid, "The crafting grid could not open a menu.");
+        return;
+    };
+    with_core(|core| {
+        core.menus.insert(
+            (uuid, window),
+            OpenGrid::Crafting {
+                dimension,
+                pos,
+                shown: items,
+            },
+        );
+    });
+    refresh_crafting(host, uuid, window);
+}
+
+/// Rewrite a crafting grid's menu from the block's matrix and the network: the
+/// matrix in 0..8, the result it matches in slot 9, the view after. Nothing is
+/// sent when the contents did not change.
+fn refresh_crafting(host: &mut dyn ServerHost, uuid: u128, window: i32) {
+    let Some(OpenGrid::Crafting {
+        dimension,
+        pos,
+        shown,
+    }) = with_core(|core| core.menus.get(&(uuid, window)).cloned())
+    else {
+        return;
+    };
+    let Some(level) = host.level(&dimension) else {
+        return;
+    };
+    let matrix = matrix_of(host, level, pos, runtime::CRAFTING_MATRIX);
+    let net = network_in(host, level, pos);
+    let online = net.online();
+    // The view and the result show only while the block can pay its 14 FE/tick
+    // (upstream's `calculateActive`). The energy capability cannot answer at
+    // `ServerTickStart` (the portable grid's defect 4), so this reads the
+    // block's own last tick decision instead of the live buffer.
+    let powered = online
+        && with_core(|core| {
+            core.active
+                .get(&(dimension.clone(), pos))
+                .copied()
+                .unwrap_or(false)
+        });
+    let (items, promised) = {
+        let disks = storages(host, level, &net).disks();
+        let held = promises_elsewhere(&net, &dimension, Place::CraftingGrid(pos));
+        let filter = with_core(|core| {
+            core.filters
+                .get(&(dimension.clone(), pos))
+                .cloned()
+                .unwrap_or_default()
+        });
+        let entries = if powered {
+            view_with(
+                &disks,
+                &held,
+                &filter,
+                runtime::CRAFTING_VIEW_SLOTS,
+                |stack| host.max_stack_size(stack.stack().item()).unwrap_or(64),
+                |key| item_tag_names(&*host, key),
+            )
+        } else {
+            Vec::new()
+        };
+        let mut items: Vec<Option<ItemStack>> = vec![None; GRID_SLOTS];
+        for (slot, stack) in items.iter_mut().zip(matrix.iter()) {
+            *slot = stack.clone();
+        }
+        if powered {
+            items[runtime::CRAFTING_RESULT] =
+                crafting_match(host, level, &matrix).map(|found| found.output);
+        }
+        let mut promised = Vec::new();
+        for (index, entry) in entries.into_iter().enumerate() {
+            let stack = entry.owned();
+            promised.push((resource_key(&*host, &stack), stack.count()));
+            items[runtime::crafting_view_slot(index)] = Some(stack);
+        }
+        (items, promised)
+    };
+    with_core(|core| {
+        core.promises.record(
+            ViewKey::new(&dimension, net.anchor(), Place::CraftingGrid(pos)),
+            promised,
+        );
+    });
+    if shown == items {
+        return;
+    }
+    match host.menu_set_items(uuid, window, items.clone()) {
+        Ok(()) => with_core(|core| {
+            if let Some(OpenGrid::Crafting { shown, .. }) = core.menus.get_mut(&(uuid, window)) {
+                *shown = items;
+            }
+        }),
+        Err(refusal) => {
+            // Kept as a chat line: a refused update must not be recorded as sent.
+            tell(
+                host,
+                uuid,
+                &format!("Crafting grid: the menu did not update ({refusal:?})."),
+            );
+        }
+    }
+}
+
+/// A click in a crafting grid's menu.
+fn click_crafting(
+    host: &mut dyn ServerHost,
+    event: &MenuClickedEvent,
+    uuid: u128,
+    window: i32,
+    menu: MenuRef,
+    slot: usize,
+) {
+    let Some(OpenGrid::Crafting {
+        dimension,
+        pos,
+        shown,
+    }) = with_core(|core| core.menus.get(&(uuid, window)).cloned())
+    else {
+        return;
+    };
+    let Some(level) = host.level(&dimension) else {
+        return;
+    };
+    let view: Vec<Option<ItemStack>> = shown.clone();
+    match menu.slot_backing(host, slot) {
+        Some(MenuSlotBacking::Native(index)) => match runtime::craft_slot(index) {
+            CraftSlot::Matrix(cell) => cell_click(host, event, uuid, menu, level, pos, cell),
+            CraftSlot::Result => result_click(host, event, uuid, window, menu, level, pos),
+            CraftSlot::View(entry) => network_click(
+                host,
+                event,
+                uuid,
+                window,
+                menu,
+                slot,
+                Some(runtime::crafting_view_slot(entry)),
+                &view,
+                level,
+                pos,
+            ),
+            CraftSlot::Outside => {}
+        },
+        Some(MenuSlotBacking::Player(_)) => network_click(
+            host, event, uuid, window, menu, slot, None, &view, level, pos,
+        ),
+        _ => {}
+    }
+    refresh_crafting(host, uuid, window);
+}
+
+/// A click on one plain container cell (the crafting matrix's nine, or the
+/// processing input and output cells): the player's cursor rules on the block
+/// entity's own slot, or a quick move into the player's inventory.
+fn cell_click(
+    host: &mut dyn ServerHost,
+    event: &MenuClickedEvent,
+    uuid: u128,
+    menu: MenuRef,
+    level: LevelRef,
+    pos: [i32; 3],
+    cell: usize,
+) {
+    let place = matrix_place(level, pos, cell);
+    let carried = menu.carried(host).flatten();
+    if event.mode == 1 {
+        // A quick move takes the cell to the player's inventory.
+        moved(host, |host, tx| {
+            let Some(stack) = place.stack(host) else {
+                return 0;
+            };
+            let resource = ItemResource::of(&stack);
+            let Some(player) = host.player(uuid) else {
+                return 0;
+            };
+            let into = player.entity().capability(host, &mod_api::ENTITY_ITEMS, ());
+            let went = into.map_or(0, |handler| {
+                handler.insert_any(host, tx, &resource, stack.count())
+            });
+            if went > 0 {
+                let _ = place.extract(host, tx, &resource, went);
+            }
+            went
+        });
+        return;
+    }
+    let slot_stack = place.stack(host);
+    let cursor = cursor_against(&*host, &carried, slot_stack.as_ref());
+    let how = runtime::inventory_click(slot_stack.is_some(), cursor, u8::from(event.button == 1));
+    let _ = host.transaction(|host, tx| {
+        Ok::<u32, DiskRefusal>(cursor_move(host, tx, menu, &place, how, &carried))
+    });
+}
+
+/// The cursor's move against one plain slot (`CursorMove`), in `tx`.
+fn cursor_move(
+    host: &mut dyn ServerHost,
+    tx: &mod_api::Transaction,
+    menu: MenuRef,
+    target: &ItemPlace,
+    how: runtime::CursorMove,
+    carried: &Option<ItemStack>,
+) -> u32 {
+    let cursor = ItemPlace::PlayerCursor { menu };
+    match how {
+        runtime::CursorMove::Nothing => 0,
+        runtime::CursorMove::Take { half } => {
+            let amount = match (half, carried) {
+                (false, _) => u32::MAX,
+                (true, Some(stack)) => stack.count().div_ceil(2),
+                (true, None) => 1,
+            };
+            move_between(host, tx, target, &cursor, amount)
+        }
+        runtime::CursorMove::Place { one } => {
+            let Some(stack) = carried else {
+                return 0;
+            };
+            let amount = if one { 1 } else { stack.count() };
+            move_between(host, tx, &cursor, target, amount)
+        }
+        runtime::CursorMove::Merge { one } => {
+            let Some(stack) = carried else {
+                return 0;
+            };
+            let max = host.max_stack_size(stack.item()).unwrap_or(64);
+            let held = target.stack(host).map_or(0, |stack| stack.count());
+            let room = if one { 1 } else { max.saturating_sub(held) };
+            if room == 0 {
+                return 0;
+            }
+            move_between(host, tx, &cursor, target, room)
+        }
+        runtime::CursorMove::Swap => swap_between(host, tx, &cursor, target),
+    }
+}
+
+/// A click on the result slot: match the matrix, take one (or many on a quick
+/// move), paying each occupied cell from itself or from the network.
+fn result_click(
+    host: &mut dyn ServerHost,
+    event: &MenuClickedEvent,
+    uuid: u128,
+    _window: i32,
+    menu: MenuRef,
+    level: LevelRef,
+    pos: [i32; 3],
+) {
+    let quick = event.mode == 1;
+    let matrix = matrix_of(host, level, pos, runtime::CRAFTING_MATRIX);
+    let Some(first) = crafting_match(host, level, &matrix) else {
+        return;
+    };
+    let output_key = resource_key(&*host, &first.output);
+    let carried = menu.carried(host).flatten();
+    let cursor_key = carried
+        .as_ref()
+        .map(|stack| (resource_key(&*host, stack), stack.count()));
+    let max = host.max_stack_size(first.output.item()).unwrap_or(64);
+    let decision = runtime::result_take(
+        cursor_key
+            .as_ref()
+            .map(|(key, count)| (key.as_str(), *count)),
+        (&output_key, first.output.count()),
+        max,
+        quick,
+    );
+    if decision == ResultTake::Refuse {
+        return;
+    }
+    let net = network_in(host, level, pos);
+    let storages = storages(host, level, &net);
+    let mut disks = storages.disks();
+    stamp(host, &mut disks);
+    let mut crafted = 0;
+    loop {
+        let matrix = matrix_of(host, level, pos, runtime::CRAFTING_MATRIX);
+        let Some(found) = crafting_match(host, level, &matrix) else {
+            break;
+        };
+        if resource_key(&*host, &found.output) != output_key {
+            break;
+        }
+        let done = host.transaction(|host, tx| {
+            if !consume_matrix(host, tx, level, pos, &matrix, &found, &mut disks, uuid) {
+                return Err(DiskRefusal::WriteRefused);
+            }
+            let resource = ItemResource::of(&found.output);
+            let delivered = if quick {
+                let Some(player) = host.player(uuid) else {
+                    return Err(DiskRefusal::WriteRefused);
+                };
+                player
+                    .entity()
+                    .capability(host, &mod_api::ENTITY_ITEMS, ())
+                    .map_or(0, |handler| {
+                        handler.insert_any(host, tx, &resource, found.output.count())
+                    })
+            } else {
+                menu.cursor()
+                    .insert(host, tx, &resource, found.output.count())
+            };
+            if delivered == 0 {
+                return Err(DiskRefusal::WriteRefused);
+            }
+            let dimension = host.dimension().to_owned();
+            storages.write_back(host, tx, level, &dimension, &disks);
+            Ok(delivered)
+        });
+        match done {
+            Ok(delivered) => crafted += delivered,
+            Err(_) => break,
+        }
+        if !quick || crafted >= max {
+            break;
+        }
+    }
+}
+
+/// Consume one item per occupied matrix cell for one craft: the cell itself,
+/// or the network when the cell holds exactly one and the network has it
+/// (upstream `CraftingGridResultSlot.doTake`). A cell with a remainder always
+/// pays from itself and gets its remainder back.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the craft's state is read once, and grouping it would invent a type for one call"
+)]
+fn consume_matrix(
+    host: &mut dyn ServerHost,
+    tx: &mod_api::Transaction,
+    level: LevelRef,
+    pos: [i32; 3],
+    matrix: &[Option<ItemStack>],
+    found: &RecipeMatch,
+    disks: &mut [Disk<Net>],
+    uuid: u128,
+) -> bool {
+    for (cell, stack) in matrix.iter().enumerate().take(runtime::CRAFTING_MATRIX) {
+        let Some(stack) = stack.as_ref() else {
+            continue;
+        };
+        let place = matrix_place(level, pos, cell);
+        let resource = ItemResource::of(stack);
+        let key = resource_key(&*host, stack);
+        let remainder = found.remainders.get(cell).and_then(|rest| rest.clone());
+        let took = if remainder.is_some() {
+            place.extract(host, tx, &resource, 1) == 1
+        } else {
+            match runtime::craft_take(stack.count(), runtime::amount(disks, &key) > 0) {
+                CraftTake::Network => extract(disks, &key, 1).is_some(),
+                CraftTake::Matrix => place.extract(host, tx, &resource, 1) == 1,
+            }
+        };
+        if !took {
+            return false;
+        }
+        let Some(remainder) = remainder else {
+            continue;
+        };
+        let after = place.stack(host);
+        let after_key = after.as_ref().map(|held| resource_key(&*host, held));
+        let rest = ItemResource::of(&remainder);
+        let key = resource_key(&*host, &remainder);
+        match runtime::remainder_route(after_key.as_deref(), &key) {
+            RemainderRoute::Slot | RemainderRoute::Merge => {
+                if place.insert(host, tx, &rest, remainder.count()) != remainder.count() {
+                    return false;
+                }
+            }
+            RemainderRoute::Inventory => {
+                let Some(player) = host.player(uuid) else {
+                    return false;
+                };
+                let went = player
+                    .entity()
+                    .capability(host, &mod_api::ENTITY_ITEMS, ())
+                    .map_or(0, |handler| {
+                        handler.insert_any(host, tx, &rest, remainder.count())
+                    });
+                if went != remainder.count() {
+                    // Nowhere to keep it: refuse the craft rather than lose it
+                    // (upstream drops it; no carried recipe has a remainder).
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+/// A click on a view or player-inventory slot of a crafting grid's menu: the
+/// same plans the storage grid's menu uses.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the click's fields are read once, and grouping them would invent a type for one call"
+)]
+fn network_click(
+    host: &mut dyn ServerHost,
+    event: &MenuClickedEvent,
+    uuid: u128,
+    _window: i32,
+    menu: MenuRef,
+    slot: usize,
+    view_slot: Option<usize>,
+    view: &[Option<ItemStack>],
+    level: LevelRef,
+    pos: [i32; 3],
+) {
+    let net = network_in(host, level, pos);
+    let storages = storages(host, level, &net);
+    let mut disks = storages.disks();
+    stamp(host, &mut disks);
+    let carried = menu.carried(host).flatten();
+    let slot_has = match view_slot {
+        Some(index) => view.get(index).is_some_and(Option::is_some),
+        None => menu.slot(host, slot).flatten().is_some(),
+    };
+    let region = if view_slot.is_some() {
+        Region::View
+    } else {
+        Region::Inventory
+    };
+    let cursor = cursor_shape(host, &carried, view_slot, view);
+    let plan = plan_click(
+        region,
+        slot_has,
+        cursor,
+        u8::from(event.button == 1),
+        event.mode == 1,
+    );
+    let click = Click {
+        player: uuid,
+        menu,
+        region,
+        slot,
+        view_slot,
+        carried: carried.as_ref(),
+    };
+    let moved = apply_plan(host, &click, &plan, &mut disks);
+    if moved {
+        let _ = host.transaction(|host, tx| {
+            let dimension = host.dimension().to_owned();
+            storages.write_back(host, tx, level, &dimension, &disks);
+            Ok::<(), mod_api::PlayerDataRefusal>(())
+        });
+    }
+}
+
+/// The cursor seen against one plain slot's stack.
+fn cursor_against(
+    host: &dyn Host,
+    carried: &Option<ItemStack>,
+    slot_stack: Option<&ItemStack>,
+) -> Cursor {
+    let Some(carried) = carried else {
+        return Cursor::Empty;
+    };
+    let Some(slot_stack) = slot_stack else {
+        return Cursor::Other;
+    };
+    if resource_key(host, carried) != resource_key(host, slot_stack) {
+        return Cursor::Other;
+    }
+    let max = host.max_stack_size(slot_stack.item()).unwrap_or(64);
+    Cursor::Same {
+        room: max.saturating_sub(slot_stack.count()),
+    }
+}
+
+/// The crafting grid's tick: pay its 14 FE/tick while the network is online and
+/// set the block's `active` (the open menus are refreshed by the server tick).
+fn crafting_tick(host: &mut dyn ServerHost, pos: [i32; 3], _entity: &mut ModBlockEntityView<'_>) {
+    let dimension = host.dimension().to_owned();
+    let net = network_at(host, pos);
+    let online = net.online();
+    let level = host.level(host.dimension());
+    let mut works = false;
+    if online && let Some(level) = level {
+        works = pay(
+            host,
+            level,
+            &net,
+            runtime::usage(Kind::CraftingGrid, Fit::default(), 0),
+        );
+    }
+    let key = (dimension, pos);
+    let previous = with_core(|core| core.active.insert(key, works));
+    if previous != Some(works) {
+        host.set_block_property(pos, "active", if works { "true" } else { "false" });
+    }
+}
+
+/// The crafting grid's own info line: its matrix and the result it matches.
+fn crafting_info(host: &mut dyn ServerHost, pos: [i32; 3]) {
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let matrix = matrix_of(host, level, pos, runtime::CRAFTING_MATRIX);
+    let filled = matrix.iter().flatten().count();
+    let result = crafting_match(host, level, &matrix)
+        .map(|found| {
+            format!(
+                "{} x{}",
+                found.output.item().id(&*host),
+                found.output.count()
+            )
+        })
+        .unwrap_or_else(|| "none".to_owned());
+    feedback(
+        host,
+        &format!(
+            "Crafting grid at {},{},{}: {filled} matrix items, result {result}",
+            pos[0], pos[1], pos[2]
+        ),
+    );
+}
+
+// --- the pattern grid (slice 28) ------------------------------------------
+
+/// The pattern input and output slots, from the block container (menu slots
+/// 10 and 11 in both layouts).
+fn pattern_slots(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+) -> (Option<ItemStack>, Option<ItemStack>) {
+    let Some(entity) = host.block_entity(level, pos) else {
+        return (None, None);
+    };
+    (
+        entity
+            .item_slot(&*host, runtime::PATTERN_INPUT as u32)
+            .ok()
+            .flatten(),
+        entity
+            .item_slot(&*host, runtime::PATTERN_OUTPUT as u32)
+            .ok()
+            .flatten(),
+    )
+}
+
+/// The pattern grid's type, from its block state property (crafting when
+/// unset - the declaration's default).
+fn pattern_type(host: &dyn Host, level: LevelRef, pos: [i32; 3]) -> runtime::PatternType {
+    level
+        .block_property(host, pos, PATTERN_TYPE_PROPERTY)
+        .as_deref()
+        .and_then(runtime::PatternType::from_name)
+        .unwrap_or(runtime::PatternType::Crafting)
+}
+
+/// The menu slots of a pattern grid's pattern input and output for `pattern`.
+fn pattern_layout(pattern: runtime::PatternType) -> (usize, usize) {
+    match pattern {
+        runtime::PatternType::Crafting => (runtime::PATTERN_INPUT, runtime::PATTERN_OUTPUT),
+        runtime::PatternType::Processing => (
+            runtime::PROCESSING_PATTERN_INPUT,
+            runtime::PROCESSING_PATTERN_OUTPUT,
+        ),
+    }
+}
+
+/// `count` block container cells from `base` on.
+fn cells_of(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    base: usize,
+    count: usize,
+) -> Vec<Option<ItemStack>> {
+    let mut cells = vec![None; count];
+    let Some(entity) = host.block_entity(level, pos) else {
+        return cells;
+    };
+    for (index, cell) in cells.iter_mut().enumerate() {
+        *cell = entity
+            .item_slot(&*host, (base + index) as u32)
+            .ok()
+            .flatten();
+    }
+    cells
+}
+
+/// What the pattern input holds: a pattern item is blank or encoded by its
+/// component; anything else reads empty.
+fn pattern_held(input: Option<&ItemStack>) -> runtime::PatternHeld {
+    match input {
+        Some(stack) if stack.item() == keys().pattern_item => {
+            if stack.get(&PatternComponent).is_some() {
+                runtime::PatternHeld::Encoded
+            } else {
+                runtime::PatternHeld::Blank
+            }
+        }
+        _ => runtime::PatternHeld::Empty,
+    }
+}
+
+/// The pattern cell a container stack makes: its id and count.
+fn pattern_cell(host: &dyn Host, stack: &ItemStack) -> runtime::PatternCell {
+    runtime::PatternCell::new(stack.item().id(host), stack.count())
+}
+
+/// Container cells as pattern cells.
+fn cells_as_pattern(
+    host: &dyn Host,
+    stacks: &[Option<ItemStack>],
+) -> Vec<Option<runtime::PatternCell>> {
+    stacks
+        .iter()
+        .map(|stack| stack.as_ref().map(|stack| pattern_cell(host, stack)))
+        .collect()
+}
+
+/// A pattern item carrying `encoded`.
+fn encoded_pattern_item(encoded: &runtime::EncodedPattern) -> Option<ItemStack> {
+    let mut stack = ItemStack::of(keys().pattern_item);
+    stack.set(&PatternComponent, encoded.to_state()).ok()?;
+    Some(stack)
+}
+
+/// Open a pattern grid's 9x6 menu: the matrix, the result, the pattern
+/// input and output and the network view.
+fn open_pattern_menu(host: &mut dyn ServerHost, uuid: u128, dimension: String, pos: [i32; 3]) {
+    let items: Vec<Option<ItemStack>> = vec![None; GRID_SLOTS];
+    let opened = host.open_menu(
+        uuid,
+        PATTERN_GRID_ROWS,
+        Text::literal(PATTERN_GRID_TITLE),
+        items.clone(),
+        MenuReplace::InPlace,
+    );
+    let Ok(Some(window)) = opened else {
+        tell(host, uuid, "The pattern grid could not open a menu.");
+        return;
+    };
+    with_core(|core| {
+        core.menus.insert(
+            (uuid, window),
+            OpenGrid::Pattern {
+                dimension,
+                pos,
+                shown: items,
+            },
+        );
+    });
+    refresh_pattern(host, uuid, window);
+}
+
+/// Rewrite a pattern grid's menu from its block's cells, its pattern slots and
+/// the network, in the layout of its type: crafting is the matrix in 0..8, the
+/// result in 9, the pattern input in 10, the encoded output in 11, the view
+/// after; processing is the nine inputs in 0..8, the nine outputs in 9..17,
+/// the pattern input in 18, the output in 19, the view after. The encode rule
+/// runs first; nothing is sent when the contents did not change.
+fn refresh_pattern(host: &mut dyn ServerHost, uuid: u128, window: i32) {
+    let Some(OpenGrid::Pattern {
+        dimension,
+        pos,
+        shown,
+    }) = with_core(|core| core.menus.get(&(uuid, window)).cloned())
+    else {
+        return;
+    };
+    let Some(level) = host.level(&dimension) else {
+        return;
+    };
+    let net = network_in(host, level, pos);
+    let online = net.online();
+    // The view and the result show only while the block can pay its 14 FE/tick
+    // (upstream's `calculateActive`); the block's own last tick decision is the
+    // reading (the energy capability cannot answer at `ServerTickStart`).
+    let powered = online
+        && with_core(|core| {
+            core.active
+                .get(&(dimension.clone(), pos))
+                .copied()
+                .unwrap_or(false)
+        });
+    let pattern = pattern_type(&*host, level, pos);
+    pattern_encode(host, level, pos, pattern);
+    let (input_slot, output_slot) = pattern_layout(pattern);
+    let (items, promised) = {
+        let disks = storages(host, level, &net).disks();
+        let held = promises_elsewhere(&net, &dimension, Place::PatternGrid(pos));
+        let filter = with_core(|core| {
+            core.filters
+                .get(&(dimension.clone(), pos))
+                .cloned()
+                .unwrap_or_default()
+        });
+        let view_slots = GRID_SLOTS - output_slot - 1;
+        let entries = if powered {
+            view_with(
+                &disks,
+                &held,
+                &filter,
+                view_slots,
+                |stack| host.max_stack_size(stack.stack().item()).unwrap_or(64),
+                |key| item_tag_names(&*host, key),
+            )
+        } else {
+            Vec::new()
+        };
+        let mut items: Vec<Option<ItemStack>> = vec![None; GRID_SLOTS];
+        match pattern {
+            runtime::PatternType::Crafting => {
+                let matrix = matrix_of(host, level, pos, runtime::PATTERN_MATRIX);
+                for (slot, stack) in items.iter_mut().zip(matrix.iter()) {
+                    *slot = stack.clone();
+                }
+                if powered {
+                    let matched = crafting_match(host, level, &matrix);
+                    items[runtime::PATTERN_RESULT] = matched.map(|found| found.output);
+                }
+            }
+            runtime::PatternType::Processing => {
+                let count = runtime::PATTERN_MATRIX;
+                let inputs = cells_of(host, level, pos, PROCESSING_INPUT_BASE, count);
+                for (index, stack) in inputs.into_iter().enumerate() {
+                    items[runtime::PROCESSING_INPUT + index] = stack;
+                }
+                let outputs = cells_of(host, level, pos, PROCESSING_OUTPUT_BASE, count);
+                for (index, stack) in outputs.into_iter().enumerate() {
+                    items[runtime::PROCESSING_OUTPUT + index] = stack;
+                }
+            }
+        }
+        let (input, output) = pattern_slots(host, level, pos);
+        items[input_slot] = input;
+        items[output_slot] = output;
+        let mut promised = Vec::new();
+        for (index, entry) in entries.into_iter().enumerate() {
+            let stack = entry.owned();
+            promised.push((resource_key(&*host, &stack), stack.count()));
+            items[output_slot + 1 + index] = Some(stack);
+        }
+        (items, promised)
+    };
+    with_core(|core| {
+        core.promises.record(
+            ViewKey::new(&dimension, net.anchor(), Place::PatternGrid(pos)),
+            promised,
+        );
+    });
+    if shown == items {
+        return;
+    }
+    match host.menu_set_items(uuid, window, items.clone()) {
+        Ok(()) => with_core(|core| {
+            if let Some(OpenGrid::Pattern { shown, .. }) = core.menus.get_mut(&(uuid, window)) {
+                *shown = items;
+            }
+        }),
+        Err(refusal) => {
+            tell(
+                host,
+                uuid,
+                &format!("Pattern grid: the menu did not update ({refusal:?})."),
+            );
+        }
+    }
+}
+
+/// The encode half of the pattern grid's rule (upstream
+/// `PatternGridBlockEntity.createPattern`): a blank pattern in the input, an
+/// empty output and a ready layout write the encoded pattern to the output and
+/// consume the blank. Crafting encodes the matrix and the result it matches;
+/// processing encodes the nine input and nine output cells, both non-empty.
+/// The cells stay the template.
+fn pattern_encode(
+    host: &mut dyn ServerHost,
+    level: LevelRef,
+    pos: [i32; 3],
+    pattern: runtime::PatternType,
+) {
+    let (input, output) = pattern_slots(host, level, pos);
+    let held = pattern_held(input.as_ref());
+    let encoded = match pattern {
+        runtime::PatternType::Crafting => {
+            let matrix = matrix_of(host, level, pos, runtime::PATTERN_MATRIX);
+            let matched = crafting_match(host, level, &matrix);
+            let ready = matched.is_some();
+            let action = runtime::pattern_action(held, output.is_none(), ready);
+            if action != runtime::PatternAction::Encode {
+                return;
+            }
+            let Some(found) = matched else {
+                return;
+            };
+            let cells = cells_as_pattern(&*host, &matrix);
+            let output_cell = pattern_cell(&*host, &found.output);
+            runtime::EncodedPattern::encode(&cells, output_cell)
+        }
+        runtime::PatternType::Processing => {
+            let count = runtime::PATTERN_MATRIX;
+            let inputs = cells_of(host, level, pos, PROCESSING_INPUT_BASE, count);
+            let outputs = cells_of(host, level, pos, PROCESSING_OUTPUT_BASE, count);
+            let filled_in = inputs.iter().any(Option::is_some);
+            let filled_out = outputs.iter().any(Option::is_some);
+            let ready = filled_in && filled_out;
+            let action = runtime::pattern_action(held, output.is_none(), ready);
+            if action != runtime::PatternAction::Encode {
+                return;
+            }
+            let inputs = cells_as_pattern(&*host, &inputs);
+            let outputs = cells_as_pattern(&*host, &outputs);
+            runtime::EncodedPattern::encode_processing(&inputs, &outputs)
+        }
+    };
+    let Some(encoded) = encoded else {
+        return;
+    };
+    let Some(pattern_item) = encoded_pattern_item(&encoded) else {
+        return;
+    };
+    // Consume one blank pattern; a stack of one leaves the slot empty.
+    let left = match input {
+        Some(mut stack) if stack.count() > 1 => {
+            let next = stack.count() - 1;
+            if stack.set_count(next).is_err() {
+                return;
+            }
+            Some(stack)
+        }
+        Some(_) => None,
+        None => return,
+    };
+    let Some(entity) = host.block_entity(level, pos) else {
+        return;
+    };
+    let _ = host.transaction(|host, tx| {
+        entity
+            .set_item_slot(host, tx, runtime::PATTERN_INPUT as u32, left.clone())
+            .map_err(|_| DiskRefusal::WriteRefused)?;
+        entity
+            .set_item_slot(
+                host,
+                tx,
+                runtime::PATTERN_OUTPUT as u32,
+                Some(pattern_item.clone()),
+            )
+            .map_err(|_| DiskRefusal::WriteRefused)?;
+        Ok::<(), DiskRefusal>(())
+    });
+}
+
+/// A click in a pattern grid's menu.
+fn click_pattern(
+    host: &mut dyn ServerHost,
+    event: &MenuClickedEvent,
+    uuid: u128,
+    window: i32,
+    menu: MenuRef,
+    slot: usize,
+) {
+    let Some(OpenGrid::Pattern {
+        dimension,
+        pos,
+        shown,
+    }) = with_core(|core| core.menus.get(&(uuid, window)).cloned())
+    else {
+        return;
+    };
+    let Some(level) = host.level(&dimension) else {
+        return;
+    };
+    let view: Vec<Option<ItemStack>> = shown.clone();
+    let pattern = pattern_type(&*host, level, pos);
+    let (_, output_slot) = pattern_layout(pattern);
+    match menu.slot_backing(host, slot) {
+        Some(MenuSlotBacking::Native(index)) => {
+            let mapped = match pattern {
+                runtime::PatternType::Crafting => runtime::pattern_slot(index),
+                runtime::PatternType::Processing => runtime::processing_slot(index),
+            };
+            match mapped {
+                runtime::PatternSlot::Matrix(cell) => {
+                    cell_click(host, event, uuid, menu, level, pos, cell)
+                }
+                runtime::PatternSlot::ProcessingInput(cell) => {
+                    let slot = PROCESSING_INPUT_BASE + cell;
+                    cell_click(host, event, uuid, menu, level, pos, slot)
+                }
+                runtime::PatternSlot::ProcessingOutput(cell) => {
+                    let slot = PROCESSING_OUTPUT_BASE + cell;
+                    cell_click(host, event, uuid, menu, level, pos, slot)
+                }
+                // The result is a preview: upstream's DisabledSlot.
+                runtime::PatternSlot::Result => {}
+                runtime::PatternSlot::Input => {
+                    pattern_input_click(host, event, uuid, menu, level, pos)
+                }
+                runtime::PatternSlot::Output => {
+                    pattern_output_click(host, event, uuid, menu, level, pos)
+                }
+                runtime::PatternSlot::View(entry) => network_click(
+                    host,
+                    event,
+                    uuid,
+                    window,
+                    menu,
+                    slot,
+                    Some(output_slot + 1 + entry),
+                    &view,
+                    level,
+                    pos,
+                ),
+                runtime::PatternSlot::Outside => {}
+            }
+        }
+        Some(MenuSlotBacking::Player(_)) => network_click(
+            host, event, uuid, window, menu, slot, None, &view, level, pos,
+        ),
+        _ => {}
+    }
+    refresh_pattern(host, uuid, window);
+}
+
+/// A click on the pattern input slot: the cursor rules on the block entity's
+/// own slot, and only a pattern item may be placed there.
+fn pattern_input_click(
+    host: &mut dyn ServerHost,
+    event: &MenuClickedEvent,
+    uuid: u128,
+    menu: MenuRef,
+    level: LevelRef,
+    pos: [i32; 3],
+) {
+    let place = ItemPlace::Strict(Box::new(ItemPlace::BlockEntity {
+        level,
+        pos,
+        side: None,
+        slot: runtime::PATTERN_INPUT,
+    }));
+    let carried = menu.carried(host).flatten();
+    if event.mode == 1 {
+        // A quick move takes the pattern to the player's inventory.
+        moved(host, |host, tx| {
+            let Some(stack) = place.stack(host) else {
+                return 0;
+            };
+            let resource = ItemResource::of(&stack);
+            let Some(player) = host.player(uuid) else {
+                return 0;
+            };
+            let into = player.entity().capability(host, &mod_api::ENTITY_ITEMS, ());
+            let went = into.map_or(0, |handler| {
+                handler.insert_any(host, tx, &resource, stack.count())
+            });
+            if went > 0 {
+                let _ = place.extract(host, tx, &resource, went);
+            }
+            went
+        });
+        return;
+    }
+    // Only a pattern item goes in (upstream's `isValidPattern`); the cursor
+    // rules are vanilla's otherwise.
+    if let Some(stack) = &carried
+        && stack.item() != keys().pattern_item
+    {
+        return;
+    }
+    let slot_stack = place.stack(host);
+    let cursor = cursor_against(&*host, &carried, slot_stack.as_ref());
+    let how = runtime::inventory_click(slot_stack.is_some(), cursor, u8::from(event.button == 1));
+    let _ = host.transaction(|host, tx| {
+        Ok::<u32, DiskRefusal>(cursor_move(host, tx, menu, &place, how, &carried))
+    });
+}
+
+/// A click on the pattern output slot: the encoded pattern moves to the
+/// cursor or, on a quick move, to the player's inventory.
+fn pattern_output_click(
+    host: &mut dyn ServerHost,
+    event: &MenuClickedEvent,
+    uuid: u128,
+    menu: MenuRef,
+    level: LevelRef,
+    pos: [i32; 3],
+) {
+    let place = ItemPlace::Strict(Box::new(ItemPlace::BlockEntity {
+        level,
+        pos,
+        side: None,
+        slot: runtime::PATTERN_OUTPUT,
+    }));
+    let carried = menu.carried(host).flatten();
+    if event.mode == 1 {
+        moved(host, |host, tx| {
+            let Some(stack) = place.stack(host) else {
+                return 0;
+            };
+            let resource = ItemResource::of(&stack);
+            let Some(player) = host.player(uuid) else {
+                return 0;
+            };
+            let into = player.entity().capability(host, &mod_api::ENTITY_ITEMS, ());
+            let went = into.map_or(0, |handler| {
+                handler.insert_any(host, tx, &resource, stack.count())
+            });
+            if went > 0 {
+                let _ = place.extract(host, tx, &resource, went);
+            }
+            went
+        });
+        return;
+    }
+    let slot_stack = place.stack(host);
+    let cursor = cursor_against(&*host, &carried, slot_stack.as_ref());
+    let how = runtime::inventory_click(slot_stack.is_some(), cursor, u8::from(event.button == 1));
+    let _ = host.transaction(|host, tx| {
+        Ok::<u32, DiskRefusal>(cursor_move(host, tx, menu, &place, how, &carried))
+    });
+}
+
+/// The pattern grid's tick: pay its 14 FE/tick while the network is online and
+/// set the block's `active` (the open menus are refreshed by the server tick).
+fn pattern_tick(host: &mut dyn ServerHost, pos: [i32; 3], _entity: &mut ModBlockEntityView<'_>) {
+    let dimension = host.dimension().to_owned();
+    let net = network_at(host, pos);
+    let online = net.online();
+    let level = host.level(host.dimension());
+    let mut works = false;
+    if online && let Some(level) = level {
+        works = pay(
+            host,
+            level,
+            &net,
+            runtime::usage(Kind::PatternGrid, Fit::default(), 0),
+        );
+    }
+    let key = (dimension, pos);
+    let previous = with_core(|core| core.active.insert(key, works));
+    if previous != Some(works) {
+        host.set_block_property(pos, "active", if works { "true" } else { "false" });
+    }
+}
+
+/// The pattern grid's own info line: its cells in the layout of its type and
+/// the encoded pattern.
+fn pattern_info(host: &mut dyn ServerHost, pos: [i32; 3]) {
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let pattern = pattern_type(&*host, level, pos);
+    let (_, output) = pattern_slots(host, level, pos);
+    let encoded = output
+        .as_ref()
+        .and_then(|stack| stack.get(&PatternComponent))
+        .and_then(|state| runtime::EncodedPattern::from_state(&state))
+        .map(|encoded| encoded.summary())
+        .unwrap_or_else(|| "none".to_owned());
+    let at = format!("{},{},{}", pos[0], pos[1], pos[2]);
+    let line = match pattern {
+        runtime::PatternType::Crafting => {
+            let matrix = matrix_of(host, level, pos, runtime::PATTERN_MATRIX);
+            let filled = matrix.iter().flatten().count();
+            format!("Pattern grid at {at}: {filled} matrix items, pattern {encoded}")
+        }
+        runtime::PatternType::Processing => {
+            let count = runtime::PATTERN_MATRIX;
+            let inputs = cells_of(host, level, pos, PROCESSING_INPUT_BASE, count);
+            let outputs = cells_of(host, level, pos, PROCESSING_OUTPUT_BASE, count);
+            let filled_in = inputs.iter().flatten().count();
+            let filled_out = outputs.iter().flatten().count();
+            let cells = format!("{filled_in} input items, {filled_out} output items");
+            format!("Pattern grid at {at}: type processing, {cells}, pattern {encoded}")
+        }
+    };
+    feedback(host, &line);
 }
 
 /// What the cursor holds, seen against the resource the click concerns: the
@@ -2020,6 +4447,40 @@ fn apply_plan(
     plan: &Plan,
     disks: &mut [Disk<Net>],
 ) -> bool {
+    apply_plan_committing(host, click, plan, disks, |_, _, _| true)
+}
+
+/// `apply_plan`, with `commit` run inside the same transaction that moves the
+/// items: a false commit aborts the move. A deposit and the disk it lands in
+/// are then written together or not at all (the review rule slice 13 fixed for
+/// the drive's insertion).
+fn apply_plan_committing(
+    host: &mut dyn ServerHost,
+    click: &Click<'_>,
+    plan: &Plan,
+    disks: &mut [Disk<Net>],
+    commit: impl FnOnce(&mut dyn ServerHost, &mod_api::Transaction, &[Disk<Net>]) -> bool,
+) -> bool {
+    let mut commit = Some(commit);
+    let mut move_and_commit = |host: &mut dyn ServerHost,
+                               tx: &mod_api::Transaction,
+                               disks: &[Disk<Net>],
+                               moved: u32|
+     -> u32 {
+        if moved == 0 {
+            return 0;
+        }
+        match commit.take() {
+            Some(commit) => {
+                if commit(host, tx, disks) {
+                    moved
+                } else {
+                    0
+                }
+            }
+            None => moved,
+        }
+    };
     let Click {
         player,
         menu,
@@ -2055,11 +4516,13 @@ fn apply_plan(
                     }
                     let source = ItemPlace::MenuSlot { menu, slot: index };
                     moved(host, |host, tx| {
-                        move_between(host, tx, &source, &menu.cursor(), amount)
+                        let moved = move_between(host, tx, &source, &menu.cursor(), amount);
+                        move_and_commit(host, tx, disks, moved)
                     })
                 }
                 Destination::Inventory => moved(host, |host, tx| {
-                    withdraw_to_inventory(host, tx, disks, &key, want, player)
+                    let moved = withdraw_to_inventory(host, tx, disks, &key, want, player);
+                    move_and_commit(host, tx, disks, moved)
                 }),
             }
         }
@@ -2080,7 +4543,8 @@ fn apply_plan(
                 return false;
             }
             moved(host, |host, tx| {
-                deposit_from(host, tx, &source, amount, disks)
+                let moved = deposit_from(host, tx, &source, amount, disks);
+                move_and_commit(host, tx, disks, moved)
             })
         }
         Plan::Inventory(how) => match how {
@@ -2285,18 +4749,21 @@ fn refresh_menu(
         },
     );
     let entries = if net.online() {
-        view_with(&disks, &held, "", GRID_SLOTS, |stack| {
-            host.max_stack_size(stack.stack().item()).unwrap_or(64)
-        })
+        view_with(
+            &disks,
+            &held,
+            "",
+            GRID_SLOTS,
+            |stack| host.max_stack_size(stack.stack().item()).unwrap_or(64),
+            |key| item_tag_names(host, key),
+        )
     } else {
         Vec::new()
     };
     let items = view_items(&entries);
-    let unchanged = with_core(|core| {
-        core.menus
-            .get(&(uuid, window))
-            .is_some_and(|open| open.view == items)
-    });
+    let unchanged = with_core(
+        |core| matches!(core.menus.get(&(uuid, window)), Some(OpenGrid::Wireless { view, .. }) if *view == items),
+    );
     if unchanged {
         return;
     }
@@ -2311,8 +4778,8 @@ fn refresh_menu(
         },
     );
     with_core(|core| {
-        if let Some(open) = core.menus.get_mut(&(uuid, window)) {
-            open.view = items;
+        if let Some(OpenGrid::Wireless { view, .. }) = core.menus.get_mut(&(uuid, window)) {
+            *view = items;
         }
         core.promises.record(key, promised);
     });
@@ -2323,14 +4790,20 @@ pub(crate) fn on_menu_closed(event: &MenuClosedEvent) {
     forget_menu(event.uuid, event.window);
 }
 
-/// Forget one wireless grid menu and the promise it made.
+/// Forget one grid menu and the promise it made.
 fn forget_menu(uuid: u128, window: i32) {
     with_core(|core| {
-        core.menus.remove(&(uuid, window));
-        core.promises.release(Place::Wireless {
-            player: uuid,
-            window,
-        });
+        if let Some(open) = core.menus.remove(&(uuid, window)) {
+            match open {
+                OpenGrid::Wireless { .. } => core.promises.release(Place::Wireless {
+                    player: uuid,
+                    window,
+                }),
+                OpenGrid::Portable { .. } => {}
+                OpenGrid::Crafting { pos, .. } => core.promises.release(Place::CraftingGrid(pos)),
+                OpenGrid::Pattern { pos, .. } => core.promises.release(Place::PatternGrid(pos)),
+            }
+        }
     });
 }
 
@@ -2349,22 +4822,34 @@ pub(crate) fn on_server_tick(host: &mut dyn ServerHost, event: &ServerTickEvent<
         {
             core.carried = None;
         }
+        if let Some(carried) = &core.portable
+            && core.ticks.wrapping_sub(carried.tick) > CARRY_TTL
+        {
+            core.portable = None;
+        }
     });
-    let open: Vec<(u128, i32, Binding)> = with_core(|core| {
+    let open: Vec<(u128, i32, OpenGrid)> = with_core(|core| {
         core.menus
             .iter()
-            .map(|((uuid, window), grid)| (*uuid, *window, grid.binding.clone()))
+            .map(|((uuid, window), grid)| (*uuid, *window, grid.clone()))
             .collect()
     });
-    for (uuid, window, binding) in open {
+    for (uuid, window, grid) in open {
         if host.menu(uuid, window).is_none() {
             forget_menu(uuid, window);
             continue;
         }
-        let Some(level) = host.level(binding.dimension()) else {
-            continue;
-        };
-        refresh_menu(host, uuid, window, &binding, level);
+        match grid {
+            OpenGrid::Wireless { binding, .. } => {
+                let Some(level) = host.level(binding.dimension()) else {
+                    continue;
+                };
+                refresh_menu(host, uuid, window, &binding, level);
+            }
+            OpenGrid::Portable { .. } => refresh_portable(host, uuid, window),
+            OpenGrid::Crafting { .. } => refresh_crafting(host, uuid, window),
+            OpenGrid::Pattern { .. } => refresh_pattern(host, uuid, window),
+        }
     }
 }
 
@@ -2396,6 +4881,11 @@ fn node_at(host: &dyn Host, level: mod_api::LevelRef, pos: [i32; 3]) -> Vec<Node
     let Some(kind) = keys().kind_of(block) else {
         return Vec::new();
     };
+    // A portable grid is a standalone grid (its own disk), not a network node:
+    // upstream gives it no connection strategy at all.
+    if kind == Kind::PortableGrid {
+        return Vec::new();
+    }
     if kind == Kind::WirelessTransmitter {
         return facing_in(host, level, pos)
             .map(|face| vec![Node::facing(kind, face)])
@@ -2406,6 +4896,24 @@ fn node_at(host: &dyn Host, level: mod_api::LevelRef, pos: [i32; 3]) -> Vec<Node
             Some(face) => vec![Node::all_but(kind, face), Node::facing(kind, face)],
             None => Vec::new(),
         };
+    }
+    // A detector joins every side but the back of the face its `direction`
+    // points at (upstream's `DetectorConnectionStrategy`).
+    if kind == Kind::Detector {
+        return vec![runtime::detector_node(direction_in(host, level, pos))];
+    }
+    // A dyed cable joins only its own colour, or the default one, on top of
+    // the face rule (upstream's `ColoredConnectionStrategy`).
+    if kind == Kind::Cable {
+        let color = keys()
+            .dyed_cables
+            .iter()
+            .find(|(key, _)| *key == block)
+            .map(|(_, color)| *color);
+        return vec![match color {
+            Some(color) => Node::plain(kind).colored(color),
+            None => Node::plain(kind),
+        }];
     }
     vec![Node::plain(kind)]
 }
@@ -2587,6 +5095,16 @@ impl BlockPart for Network {
         event: &mut StateForPlacementEvent<'_>,
     ) -> Option<Option<BlockState>> {
         let block = level.state_block(event.state)?;
+        // The detector's own property is `direction`; the other directional
+        // blocks carry `facing`. Both get upstream's `FACE_CLICKED` answer,
+        // `clickedFace.getOpposite()` (the face pointing at the clicked block).
+        if Kind::from_block(block) == Some(Kind::Detector) {
+            let face = Face::from_offset(event.context.face.normal())?.opposite();
+            return Some(Some(level.block_state_id(&format!(
+                "{block}[direction={}]",
+                face.property()
+            ))?));
+        }
         if !matches!(
             Kind::from_block(block),
             Some(
@@ -2594,7 +5112,8 @@ impl BlockPart for Network {
                     | Kind::Importer
                     | Kind::Exporter
                     | Kind::ExternalStorage
-                    | Kind::Relay,
+                    | Kind::Relay
+                    | Kind::PortableGrid,
             )
         ) {
             return None;
@@ -2621,6 +5140,15 @@ impl BlockPart for Network {
     ) -> Option<bool> {
         let pos = event.pos;
         let kind = kind_at(host, pos)?;
+        if kind == Kind::PortableGrid {
+            // Its disk and energy are the block's saved data, not a
+            // container: take them only when the break hands an item over,
+            // exactly the machines' completion gate.
+            if runtime::break_plan(event.will_harvest) == runtime::BreakPlan::Carry {
+                take_portable(host, pos);
+            }
+            return None;
+        }
         if !kind.carries_contents() {
             return None;
         }
@@ -2629,6 +5157,96 @@ impl BlockPart for Network {
         }
         None
     }
+
+    /// A detector's use opens its menu (slice 39): upstream's `DetectorBlock`
+    /// `useItemOn`/`useWithoutItem` reach `DetectorBlockEntity.createMenu`. The
+    /// engine opens a mod block's menu only when the mod asks, so the block asks
+    /// here (a vanilla container's own use does it for its block).
+    fn use_item_on(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut UseItemOnEvent<'_>,
+    ) -> Option<InteractionResult> {
+        detector_open_menu(host, event.click)
+    }
+
+    /// The same menu with an empty hand: upstream's `useWithoutItem` (the
+    /// `use_item_on` hook never runs for an empty hand at this pin).
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut mod_api::UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        detector_open_menu(host, event.click)
+    }
+
+    /// Upstream `DetectorBlock.isSignalSource` is true for every detector state
+    /// (only its signal depends on `powered`), so redstone dust beside one
+    /// connects whether or not it is powered.
+    fn is_signal_source(&self, level: &dyn LevelHost, event: &mut mod_api::IsSignalSourceEvent) {
+        if kind_of_state(level, event.state) == Some(Kind::Detector) {
+            event.source = true;
+        }
+    }
+
+    /// Upstream `DetectorBlock.getSignal`: 15 while `powered`, 0 otherwise.
+    /// `getDirectSignal` is not overridden, so a strong query stays 0.
+    fn block_signal(&self, level: &dyn LevelHost, event: &mut mod_api::BlockSignalEvent) {
+        if kind_of_state(level, event.state) != Some(Kind::Detector) {
+            return;
+        }
+        let redstone = runtime::detector_redstone(state_flag(level, event.state, "powered"));
+        let answer = if event.direct {
+            redstone.strong_signal
+        } else {
+            redstone.weak_signal
+        };
+        event.signal = answer as i32;
+    }
+
+    /// Which blocks answer a comparator: the detector (its signal), and the
+    /// drive and the grid (their storage's fullness, recorded by their tick).
+    fn has_analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::HasAnalogOutputEvent) {
+        if matches!(
+            kind_of_state(level, event.state),
+            Some(Kind::Detector | Kind::DiskDrive | Kind::Grid)
+        ) {
+            event.output = true;
+        }
+    }
+
+    /// The detector answers upstream `DetectorBlock.getSignal` again, as a
+    /// comparator reads it. The drive and the grid answer what their tick
+    /// recorded: a block part gets only a `LevelHost`, which cannot open the
+    /// block entity, so the storage is read in the tick and looked up here.
+    fn analog_output(&self, level: &dyn LevelHost, event: &mut mod_api::AnalogOutputEvent) {
+        match kind_of_state(level, event.state) {
+            Some(Kind::Detector) => {
+                let powered = state_flag(level, event.state, "powered");
+                event.output = runtime::detector_redstone(powered).analog_output as i32;
+            }
+            Some(Kind::DiskDrive | Kind::Grid) => {
+                let dimension = event.dimension.key().id().to_owned();
+                let pos = [event.pos.x, event.pos.y, event.pos.z];
+                event.output = with_core(|core| {
+                    core.comparators
+                        .get(&(dimension, pos))
+                        .copied()
+                        .unwrap_or(0)
+                }) as i32;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// One mod screen slot at `(x, y)` with no empty-slot icon: the geometry a
+/// menu slot is drawn at (the pin's `ScreenSlot`).
+fn screen_slot(x: f32, y: f32) -> Option<ScreenSlot> {
+    Some(ScreenSlot {
+        position: [x, y],
+        no_item_icon: None,
+    })
 }
 
 #[mod_api::horizon_part]
@@ -2662,6 +5280,9 @@ impl BlockEntityPart for Network {
                     | Kind::StorageBlock
                     | Kind::Detector
                     | Kind::StorageMonitor
+                    | Kind::PortableGrid
+                    | Kind::CraftingGrid
+                    | Kind::PatternGrid
             )
         );
     }
@@ -2684,6 +5305,9 @@ impl BlockEntityPart for Network {
             Some(Kind::StorageBlock) => storage_block_tick(host, pos, &mut event.entity),
             Some(Kind::Detector) => detector_tick(host, pos, &mut event.entity),
             Some(Kind::StorageMonitor) => monitor_tick(host, pos, &mut event.entity),
+            Some(Kind::PortableGrid) => portable_tick(host, pos, &mut event.entity),
+            Some(Kind::CraftingGrid) => crafting_tick(host, pos, &mut event.entity),
+            Some(Kind::PatternGrid) => pattern_tick(host, pos, &mut event.entity),
             None => {}
         }
     }
@@ -2696,7 +5320,7 @@ impl BlockEntityPart for Network {
                 let slots = (0..GRID_SLOTS)
                     .map(|index| {
                         let (column, row) = (index % 9, index / 9);
-                        Some([8.0 + 18.0 * column as f32, 18.0 + 18.0 * row as f32])
+                        screen_slot(8.0 + 18.0 * column as f32, 18.0 + 18.0 * row as f32)
                     })
                     .collect();
                 Some(Screen {
@@ -2712,7 +5336,7 @@ impl BlockEntityPart for Network {
             }
             Kind::DiskDrive => {
                 let slots = (0..DRIVE_SLOTS)
-                    .map(|index| Some([8.0 + 18.0 * index as f32, 16.0]))
+                    .map(|index| screen_slot(8.0 + 18.0 * index as f32, 16.0))
                     .collect();
                 Some(Screen {
                     width: 176.0,
@@ -2729,7 +5353,7 @@ impl BlockEntityPart for Network {
                 // Upstream's `WirelessTransmitterScreen`: four upgrade slots in
                 // the top row, the player's inventory below.
                 let slots = (0..TRANSMITTER_SLOTS)
-                    .map(|index| Some([8.0 + 18.0 * index as f32, 16.0]))
+                    .map(|index| screen_slot(8.0 + 18.0 * index as f32, 16.0))
                     .collect();
                 Some(Screen {
                     width: 176.0,
@@ -2747,11 +5371,12 @@ impl BlockEntityPart for Network {
                 // entries in a row, the four upgrade slots under them (upstream
                 // puts the upgrades in a right-hand column; the pin's 176-wide
                 // panel keeps them on their own row), the inventory below.
-                let mut slots: Vec<Option<[f32; 2]>> = (0..FILTER_SLOTS)
-                    .map(|index| Some([8.0 + 18.0 * index as f32, 16.0]))
+                let mut slots: Vec<Option<ScreenSlot>> = (0..FILTER_SLOTS)
+                    .map(|index| screen_slot(8.0 + 18.0 * index as f32, 16.0))
                     .collect();
                 slots.extend(
-                    (0..MACHINE_UPGRADES).map(|index| Some([8.0 + 18.0 * index as f32, 40.0])),
+                    (0..MACHINE_UPGRADES)
+                        .map(|index| screen_slot(8.0 + 18.0 * index as f32, 40.0)),
                 );
                 Some(Screen {
                     width: 176.0,
@@ -2767,12 +5392,12 @@ impl BlockEntityPart for Network {
             Kind::Interface => {
                 // Upstream's `InterfaceScreen`: the nine configured resources
                 // in the top row, the nine intermediate slots below them.
-                let mut slots: Vec<Option<[f32; 2]>> = (0..runtime::INTERFACE_SLOTS)
-                    .map(|index| Some([8.0 + 18.0 * index as f32, 16.0]))
+                let mut slots: Vec<Option<ScreenSlot>> = (0..runtime::INTERFACE_SLOTS)
+                    .map(|index| screen_slot(8.0 + 18.0 * index as f32, 16.0))
                     .collect();
                 slots.extend(
                     (0..runtime::INTERFACE_SLOTS)
-                        .map(|index| Some([8.0 + 18.0 * index as f32, 40.0])),
+                        .map(|index| screen_slot(8.0 + 18.0 * index as f32, 40.0)),
                 );
                 Some(Screen {
                     width: 176.0,
@@ -2785,16 +5410,149 @@ impl BlockEntityPart for Network {
                     ..Screen::default()
                 })
             }
+            Kind::Detector => {
+                // Upstream's `DetectorScreen` over `AbstractSingleAmountScreen`:
+                // the filter slot, the amount field with its Set button and the
+                // six increments, and the player inventory below. A fresh menu
+                // starts with an empty, unfocused field.
+                with_core(|core| core.detector_field = DetectorField::default());
+                Some(Screen {
+                    width: runtime::DETECTOR_PANEL[0],
+                    height: runtime::DETECTOR_PANEL[1],
+                    slots: vec![screen_slot(
+                        runtime::DETECTOR_SLOT_AT[0],
+                        runtime::DETECTOR_SLOT_AT[1],
+                    )],
+                    inventory_y: runtime::DETECTOR_INVENTORY[1],
+                    inventory_x: runtime::DETECTOR_INVENTORY[0],
+                    own_labels: false,
+                    own_background: false,
+                    ..Screen::default()
+                })
+            }
             Kind::Controller
             | Kind::Cable
             | Kind::ExternalStorage
             | Kind::Relay
-            | Kind::Detector
             | Kind::StorageMonitor
+            // The portable grid's menu is a native chest menu the mod opens
+            // (`open_menu`), so it needs no mod screen layout.
+            | Kind::PortableGrid
+            // The crafting grid opens its own native chest menu too (slice 27).
+            | Kind::CraftingGrid
+            // And so does the pattern grid (slice 28).
+            | Kind::PatternGrid
             // The artefact's storage-block screen is a nine-slot filter GUI the
             // pin cannot draw; the storage is driven from the network's grid.
             | Kind::StorageBlock => None,
         }
+    }
+
+    /// The detector screen's controls (slice 39), drawn over the panel from
+    /// the menu's data slots: the mode button, the amount field, its Set button
+    /// and the six increments, where upstream's `DetectorScreen` puts its mode
+    /// side button and amount screen.
+    fn screen_draw(&self, _host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
+        if Kind::from_block(event.block) != Some(Kind::Detector) {
+            return;
+        }
+        let [x, y] = event.origin;
+        let mode = detector_data_mode(event.data);
+        let amount = detector_data_amount(event.data);
+        let fuzzy = detector_data_fuzzy(event.data);
+        let field = with_core(|core| core.detector_field.clone());
+        for (control, rect) in runtime::DETECTOR_CONTROL_RECTS {
+            let at = [x + rect[0], y + rect[1]];
+            let (label, field_like) = match control {
+                DetectorControl::Mode => (format!("Mode: {}", detector_mode_name(mode)), false),
+                DetectorControl::Field => (
+                    if field.focused {
+                        format!("{}_", field.text)
+                    } else {
+                        amount.to_string()
+                    },
+                    true,
+                ),
+                DetectorControl::Set => ("Set".to_owned(), false),
+                DetectorControl::Fuzzy => {
+                    (format!("F:{}", if fuzzy { "on" } else { "off" }), false)
+                }
+                DetectorControl::Increment(delta) => (format!("{delta:+}"), false),
+            };
+            draw_control(event.draw, at, rect[2], rect[3], &label, field_like);
+        }
+    }
+
+    /// A press on one of the detector screen's controls names its menu button
+    /// id; the press then goes no further. The Set button carries the field's
+    /// value in the id; a press on the field only focuses it.
+    fn screen_click(
+        &self,
+        _host: &dyn ClientHost,
+        event: &mut ScreenClickEvent<'_>,
+    ) -> Option<i32> {
+        if Kind::from_block(event.block) != Some(Kind::Detector) || event.right {
+            return None;
+        }
+        match detector_control_at(event.at)? {
+            DetectorControl::Mode => Some(DETECTOR_MODE_BUTTON),
+            DetectorControl::Field => {
+                let amount = detector_data_amount(event.data);
+                with_core(|core| {
+                    core.detector_field.focused = true;
+                    core.detector_field.text = amount.to_string();
+                });
+                Some(DETECTOR_FOCUS_BUTTON)
+            }
+            DetectorControl::Set => {
+                let text = with_core(|core| core.detector_field.text.clone());
+                let value = detector_field_value(&text)?.min(DETECTOR_AMOUNT_MAX);
+                with_core(|core| core.detector_field = DetectorField::default());
+                i32::try_from(value)
+                    .ok()
+                    .map(|value| DETECTOR_AMOUNT_COMMIT + value)
+            }
+            DetectorControl::Fuzzy => Some(DETECTOR_FUZZY_BUTTON),
+            DetectorControl::Increment(delta) => DETECTOR_AMOUNT_BUTTONS
+                .iter()
+                .find(|(_, increment)| *increment == delta)
+                .map(|(button, _)| *button),
+        }
+    }
+
+    /// The detector menu's button, on the server: the mode button cycles, the
+    /// fuzzy button toggles the filter's fuzzy mode, an increment moves the
+    /// amount and a typed amount is committed. The saved compound is the
+    /// menu's write target (upstream writes the block entity); the data slots
+    /// keep the screen's readout current.
+    fn menu_button(&self, host: &mut dyn ServerHost, event: &mut MenuButtonEvent<'_>) {
+        let pos = event.context.pos;
+        if kind_at(host, pos) != Some(Kind::Detector) {
+            return;
+        }
+        let press = detector_press(event.context.id);
+        let mode = detector_mode_of(&event.entity.nbt);
+        let amount = detector_amount_of(&event.entity.nbt);
+        let fuzzy = detector_fuzzy_of(&event.entity.nbt);
+        let (mode, amount) = apply_detector_press(press, mode, amount);
+        let fuzzy = apply_detector_fuzzy(press, fuzzy);
+        event.entity.nbt.insert(
+            DETECTOR_MODE_KEY.into(),
+            Tag::String(detector_mode_name(mode).into()),
+        );
+        event.entity.nbt.insert(
+            DETECTOR_AMOUNT_KEY.into(),
+            Tag::Long(i64::try_from(amount).unwrap_or(i64::MAX)),
+        );
+        event
+            .entity
+            .nbt
+            .insert(DETECTOR_FUZZY_KEY.into(), Tag::Byte(i8::from(fuzzy)));
+        let data = detector_menu_data(mode, amount, fuzzy);
+        if event.entity.data.len() < DETECTOR_DATA_SLOTS {
+            event.entity.data.resize(DETECTOR_DATA_SLOTS, 0);
+        }
+        event.entity.data[..DETECTOR_DATA_SLOTS].copy_from_slice(&data);
     }
 
     /// The storage monitor's client renderer (slice 20): draw its configured
@@ -2834,52 +5592,90 @@ fn controller_tick(host: &mut dyn ServerHost, pos: [i32; 3], entity: &mut ModBlo
             Tag::Int(i32::try_from(stored).unwrap_or(0)),
         );
     }
-    let energy_type = EnergyType::of(stored, capacity);
-    let key = (host.dimension().to_owned(), pos);
-    let previous = with_core(|core| core.energy.insert(key, energy_type));
-    if previous != Some(energy_type) {
-        host.set_block_property(pos, "energy_type", energy_type.property());
+    // The block's own state is the truth, not a remembered level: a controller
+    // replaced at this position (a break and a re-place, another colour) starts
+    // at its default `off`, so its level is written whenever the state differs -
+    // even when it equals the old block's.
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let current = level.block_property(host, pos, "energy_type");
+    if let Some(value) = runtime::energy_property(current.as_deref(), stored, capacity) {
+        host.set_block_property(pos, "energy_type", value);
     }
 }
 
 /// A cable's six connection bits, from the blocks beside it (upstream's
-/// `computeConnections`: a neighbour with a network node accepts the
-/// connection, and every network block of the slice has one).
+/// `computeConnections`: a neighbour that accepts the connection - its face
+/// rule and, for a dyed cable, its colour - gets its bit). Each bit is written
+/// only when the block's state does not already carry it, so a cable replaced
+/// at the same position (another dye, a break and a re-place) is corrected on
+/// its next tick instead of keeping the old block's properties.
 fn cable_tick(host: &mut dyn ServerHost, pos: [i32; 3]) {
-    let mut bits = 0u8;
-    for (index, at) in runtime::neighbours(pos).into_iter().enumerate() {
-        if kind_at(host, at).is_some() {
-            bits |= 1 << index;
-        }
-    }
-    let key = (host.dimension().to_owned(), pos);
-    let previous = with_core(|core| core.connections.get(&key).copied());
-    if previous == Some(bits) {
+    let Some(level) = host.level(host.dimension()) else {
         return;
-    }
+    };
+    let Some(mine) = node_at(host, level, pos).into_iter().next() else {
+        return;
+    };
     // The declared state properties, in `neighbours`' order.
     const NAMES: [&str; 6] = ["north", "east", "south", "west", "up", "down"];
-    for (index, name) in NAMES.into_iter().enumerate() {
-        let value = if bits & (1 << index) != 0 {
-            "true"
-        } else {
-            "false"
-        };
-        host.set_block_property(pos, name, value);
+    for (index, at) in runtime::neighbours(pos).into_iter().enumerate() {
+        let step = [at[0] - pos[0], at[1] - pos[1], at[2] - pos[2]];
+        let joins = node_at(host, level, at)
+            .into_iter()
+            .any(|theirs| runtime::links(mine, theirs, step));
+        let name = NAMES[index];
+        let value = if joins { "true" } else { "false" };
+        if level.block_property(host, pos, name).as_deref() != Some(value) {
+            host.set_block_property(pos, name, value);
+        }
     }
-    with_core(|core| core.connections.insert(key, bits));
 }
 
 /// A drive's tick: pay its charge (10 FE plus 4 per disk), then mirror its disk
 /// items into the cache, or write a change the grid made back into the disk's
 /// component. A drive its network cannot pay does no work: the disks are not
 /// mirrored, so the grids of that network list nothing (upstream's inactive
-/// node).
+/// node). Its saved redstone mode gates the same work first: in HIGH or LOW the
+/// drive runs only while its redstone input matches, and a blocked drive pays
+/// nothing and mirrors nothing.
 fn drive_tick(host: &mut dyn ServerHost, pos: [i32; 3], entity: &mut ModBlockEntityView<'_>) {
     let net = network_at(host, pos);
     let Some(level) = host.level(host.dimension()) else {
         return;
     };
+    // Upstream's redstone gate: `calculateActive` is false when the mode is not
+    // active for the block's input (`RedstoneMode.isActive`), and an inactive
+    // node does no work and exposes no storage. A blocked drive mirrors
+    // nothing: every grid of the network lists nothing and its comparator
+    // reads 0.
+    let config = drive_config_from(&entity.nbt);
+    if !config
+        .redstone
+        .is_active(level.has_neighbor_signal(&*host, pos))
+    {
+        let dimension = host.dimension().to_owned();
+        for slot in 0..DRIVE_SLOTS {
+            let key = (dimension.clone(), pos, slot);
+            // A pending write (a grid deposit the disk has not taken yet) is
+            // flushed first: blocking the drive must not lose it.
+            let dirty = with_core(|core| core.dirty.remove(&key));
+            if dirty {
+                let cached = with_core(|core| core.disks.get(&key).cloned());
+                if let Some(cached) = cached
+                    && let Some(Some(item)) = entity.items.get_mut(slot)
+                {
+                    write_disk(host, item, &cached);
+                }
+            }
+            with_core(|core| {
+                core.disks.remove(&key);
+            });
+        }
+        notify_comparator(host, pos, 0);
+        return;
+    }
     let cost = charge_of(host, level, Kind::DiskDrive, pos);
     if !pay(host, level, &net, cost) {
         return;
@@ -2914,6 +5710,44 @@ fn drive_tick(host: &mut dyn ServerHost, pos: [i32; 3], entity: &mut ModBlockEnt
             with_core(|core| core.disks.insert(key, cached));
         }
     }
+    // The comparator beside a drive reads how full its disks are, from the
+    // cache this tick just updated. The answer changes without the block state
+    // changing, so a change is told to the comparators (vanilla's
+    // `Level.updateNeighbourForOutputSignal`).
+    let disks: Vec<Disk<Net>> = with_core(|core| {
+        (0..DRIVE_SLOTS)
+            .filter_map(|slot| core.disks.get(&(dimension.clone(), pos, slot)).cloned())
+            .collect()
+    });
+    notify_comparator(host, pos, runtime::fullness_signal(&disks));
+}
+
+/// Record a block's comparator answer and, when it changed, tell the
+/// comparators beside it to read again: a storage's fullness changes without
+/// the block's state changing, so nothing else would update them (the
+/// `analog_output` hook's documented `NeighbourUpdate::OutputSignal`).
+///
+/// The recorded value is what `analog_output` answers, so a comparator placed
+/// between two ticks reads the last tick's storage, never a stale promise. An
+/// unloaded level or an invalid state is no reason to fail a tick: the next
+/// one retries.
+fn notify_comparator(host: &mut dyn ServerHost, pos: [i32; 3], signal: u32) {
+    let dimension = host.dimension().to_owned();
+    let changed = with_core(|core| {
+        let old = core.comparators.insert((dimension, pos), signal);
+        // An absent entry reads as 0, exactly what a comparator saw before.
+        old.unwrap_or(0) != signal
+    });
+    if !changed {
+        return;
+    }
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let Some(state) = level.block_state(host, pos) else {
+        return;
+    };
+    let _ = level.update_neighbors(host, pos, state, mod_api::NeighbourUpdate::OutputSignal);
 }
 
 /// The view slots a grid last put in its menu, and which of them hold a stack
@@ -2991,12 +5825,21 @@ fn grid_tick(host: &mut dyn ServerHost, pos: [i32; 3], entity: &mut ModBlockEnti
     let dimension = host.dimension().to_owned();
     let net = network_at(host, pos);
     let online = net.online();
+    let level = host.level(host.dimension());
+    // Upstream's redstone gate first: `calculateActive` is false when the saved
+    // mode is not active for the block's input, and an inactive grid lists
+    // nothing, refuses deposits and answers its comparator 0 (`RedstoneMode`).
+    let redstone = grid_config_from(&entity.nbt).redstone;
+    let powered = level.is_some_and(|level| level.has_neighbor_signal(&*host, pos));
+    let redstone_active = redstone.is_active(powered);
     // The node works only when the network can pay its grid charge: a grid on a
     // 0-FE network is inactive and lists nothing, while the disks keep what they
     // hold (upstream's `calculateActive` + `doWork`).
-    let level = host.level(host.dimension());
     let mut works = false;
-    if online && let Some(level) = level {
+    if online
+        && redstone_active
+        && let Some(level) = level
+    {
         works = pay(
             host,
             level,
@@ -3006,14 +5849,38 @@ fn grid_tick(host: &mut dyn ServerHost, pos: [i32; 3], entity: &mut ModBlockEnti
     }
     let drives: Vec<[i32; 3]> = net.of_kind(Kind::DiskDrive).collect();
     let keys: Vec<DiskKey> = drive_keys(&dimension, &drives);
+    // Each drive's saved configuration, read once: the menu's deposits and
+    // withdrawals honour the same access mode, void excess, priority and
+    // filter the network's live path does (upstream applies the drive's
+    // `StorageConfigurationContainer` to its one storage node).
+    let mut drive_configs: Vec<runtime::DriveConfig> = Vec::with_capacity(drives.len());
+    for drive in &drives {
+        drive_configs.push(match level {
+            Some(level) => drive_config_at(&*host, level, *drive),
+            None => runtime::DriveConfig::default(),
+        });
+    }
     // Only the slots the drives already mirror, in the same order, so a
-    // change written back lands in the disk it came from.
-    let (used, drive_disks): (Vec<DiskKey>, Vec<Disk<Net>>) = with_core(|core| {
+    // change written back lands in the disk it came from. The cache keeps the
+    // raw disk; the configuration is applied to the copies the menu works on.
+    let (used, raw_disks): (Vec<DiskKey>, Vec<Disk<Net>>) = with_core(|core| {
         keys.iter()
             .filter(|key| core.disks.contains_key(*key))
             .map(|key| (key.clone(), core.disks[key].clone()))
             .unzip()
     });
+    let drive_disks: Vec<Disk<Net>> = used
+        .iter()
+        .zip(raw_disks)
+        .map(|(key, disk)| {
+            let config = drives
+                .iter()
+                .position(|drive| *drive == key.1)
+                .map(|index| drive_configs[index].clone())
+                .unwrap_or_default();
+            config.apply(disk)
+        })
+        .collect();
     // Relay pass-throughs come first (the input networks' storage), then this
     // network's own external storages, then its drives' tick cache. External
     // storages lead the local disks so a free disk slot cannot shadow the
@@ -3040,6 +5907,7 @@ fn grid_tick(host: &mut dyn ServerHost, pos: [i32; 3], entity: &mut ModBlockEnti
         .chain(drive_disks)
         .chain(blocks.iter().map(|block| block.disk.clone()))
         .collect();
+    stamp(host, &mut disks);
 
     let mut state = view_state(host, entity);
     let after: Vec<Option<Net>> = (0..GRID_SLOTS)
@@ -3108,9 +5976,18 @@ fn grid_tick(host: &mut dyn ServerHost, pos: [i32; 3], entity: &mut ModBlockEnti
             .iter()
             .zip(disks[relay_count + external_count..].iter())
         {
-            let changed = core.disks.get(key) != Some(disk);
-            if changed {
-                core.disks.insert(key.clone(), disk.clone());
+            // The cache holds the raw disk; only the contents are compared and
+            // stored back, so a drive's configuration never marks it dirty.
+            let changed = match core.disks.get(key) {
+                Some(cached) => {
+                    cached.entries() != disk.entries() || cached.times() != disk.times()
+                }
+                None => false,
+            };
+            if changed && let Some(mut raw) = core.disks.get(key).cloned() {
+                raw.set_entries(disk.entries().to_vec());
+                raw.set_times(disk.times().to_vec());
+                core.disks.insert(key.clone(), raw);
                 core.dirty.insert(key.clone());
             }
         }
@@ -3161,6 +6038,17 @@ fn grid_tick(host: &mut dyn ServerHost, pos: [i32; 3], entity: &mut ModBlockEnti
         let from = relay_count + external_count + used.len();
         write_back_blocks(&blocks, &disks[from..from + block_count], &dimension);
     }
+    // The comparator beside a grid reads its view's fullness: the same summed
+    // storages the view is built from, after the player's deposits and
+    // withdrawals - and 0 while the redstone mode keeps the grid inactive (its
+    // view lists nothing). A change is told to the comparators (no state
+    // changes).
+    let signal = if redstone_active {
+        runtime::fullness_signal(&disks)
+    } else {
+        0
+    };
+    notify_comparator(host, pos, signal);
 
     // Rebuild the view: the player's own stacks stay, the rest shows what the
     // network still has once every *other* grid's promise is set aside, in the
@@ -3169,6 +6057,29 @@ fn grid_tick(host: &mut dyn ServerHost, pos: [i32; 3], entity: &mut ModBlockEnti
         core.filters
             .get(&(dimension.clone(), pos))
             .cloned()
+            .unwrap_or_default()
+    });
+    // The grid's sort order (upstream's sorting side buttons; the command
+    // stands in for them). The default is quantity ascending.
+    let sort = with_core(|core| {
+        core.sorts
+            .get(&(dimension.clone(), pos))
+            .copied()
+            .unwrap_or_default()
+    });
+    // The grid's page (upstream's scrollbar; the command stands in for it).
+    let page = with_core(|core| {
+        core.pages
+            .get(&(dimension.clone(), pos))
+            .copied()
+            .unwrap_or_default()
+    });
+    // The grid's view type and autocraftable filter (upstream's side buttons;
+    // the command stands in for them).
+    let grid_view = with_core(|core| {
+        core.views
+            .get(&(dimension.clone(), pos))
+            .copied()
             .unwrap_or_default()
     });
     let held = with_core(|core| {
@@ -3182,21 +6093,39 @@ fn grid_tick(host: &mut dyn ServerHost, pos: [i32; 3], entity: &mut ModBlockEnti
             key.dimension != dimension
                 || match key.place {
                     Place::Grid(grid) => grid == pos || kind_at(host, grid) == Some(Kind::Grid),
+                    Place::CraftingGrid(grid) => kind_at(host, grid) == Some(Kind::CraftingGrid),
+                    Place::PatternGrid(grid) => kind_at(host, grid) == Some(Kind::PatternGrid),
                     Place::Wireless { .. } => true,
                 }
         });
         core.promises.promised_elsewhere(&key)
     });
-    let entries = if works {
-        view_with(&disks, &held, &filter, GRID_SLOTS, |stack| {
-            host.max_stack_size(stack.stack().item()).unwrap_or(64)
-        })
+    let paged = if works {
+        runtime::view_paged_with(
+            &disks,
+            &held,
+            &filter,
+            sort,
+            grid_view,
+            page,
+            GRID_SLOTS,
+            |stack| host.max_stack_size(stack.stack().item()).unwrap_or(64),
+            |key| item_tag_names(host, key),
+        )
     } else {
-        Vec::new()
+        runtime::PagedView {
+            entries: Vec::new(),
+            total: 0,
+        }
     };
+    // The whole view's size, so the page command prints and checks the count.
+    with_core(|core| {
+        core.page_totals
+            .insert((dimension.clone(), pos), paged.total)
+    });
     let mut slots: Vec<Option<ItemStack>> = vec![None; GRID_SLOTS];
     let mut owned = vec![false; GRID_SLOTS];
-    let mut entries = entries.into_iter();
+    let mut entries = paged.entries.into_iter();
     for index in 0..GRID_SLOTS {
         if state.owned[index]
             && let Some(keep) = current[index].clone()
@@ -3285,11 +6214,18 @@ fn storage_block_tick(
     let pending = with_core(|core| core.blocks.get(&(dimension.clone(), pos)).cloned());
     if let Some(disk) = pending {
         let data = storage_block_data(&*host, &disk);
-        if let Some(Tag::List(entries)) = field(&data, STORAGE_BLOCK_KEY) {
-            entity
-                .nbt
-                .insert(STORAGE_BLOCK_KEY.into(), Tag::List(entries.clone()));
+        for key in [STORAGE_BLOCK_KEY, STORAGE_BLOCK_TIMES_KEY] {
+            if let Some(value) = field(&data, key) {
+                entity.nbt.insert(key.into(), value.clone());
+            }
         }
+    }
+    // Upstream's redstone gate (`calculateActive`): a block in the wrong mode
+    // for its input does no work and pays nothing. The pending write above is
+    // flushed first, so a deposit made before the mode changed is not lost.
+    let redstone = storage_block_config_of(&entity.nbt).redstone;
+    if !redstone.is_active(level.has_neighbor_signal(&*host, pos)) {
+        return;
     }
     let net = network_at(host, pos);
     if net.online() {
@@ -3319,46 +6255,45 @@ fn detector_tick(host: &mut dyn ServerHost, pos: [i32; 3], entity: &mut ModBlock
     let Some(level) = host.level(&dimension) else {
         return;
     };
-    let resource = match field(&entity.nbt, DETECTOR_RESOURCE_KEY) {
+    // The filter slot is the menu's resource (slice 39); the saved field is
+    // the pre-menu shape, kept for seeds and old worlds.
+    let slot = entity
+        .items
+        .first()
+        .and_then(|slot| slot.as_ref())
+        .map(|stack| resource_key(&*host, stack));
+    let resource = slot.or_else(|| match field(&entity.nbt, DETECTOR_RESOURCE_KEY) {
         Some(Tag::String(id)) => Some(id.to_string_lossy()),
         _ => None,
-    };
-    let threshold = match field(&entity.nbt, DETECTOR_AMOUNT_KEY) {
-        Some(Tag::Int(n)) => (*n).max(0) as u64,
-        Some(Tag::Long(n)) => (*n).max(0) as u64,
-        _ => 0,
-    };
-    let mode = match field(&entity.nbt, DETECTOR_MODE_KEY) {
-        Some(Tag::String(s)) if s.to_string_lossy().eq_ignore_ascii_case("under") => {
-            DetectorMode::Under
-        }
-        Some(Tag::String(s)) if s.to_string_lossy().eq_ignore_ascii_case("above") => {
-            DetectorMode::Above
-        }
-        // Upstream's default (`DetectorNetworkNode.mode = DetectorMode.EQUAL`).
-        _ => DetectorMode::Equal,
-    };
+    });
+    let threshold = detector_amount_of(&entity.nbt);
+    let mode = detector_mode_of(&entity.nbt);
+    let fuzzy = detector_fuzzy_of(&entity.nbt);
     let net = network_at(host, pos);
     let disks = storages(host, level, &net).disks();
-    // A network entry's key is `id#damage#components` (`resource_key`); the
-    // detector names a resource by its item id, so match the id part. This is
-    // the port's equivalent of upstream's resource-key lookup with fuzzy mode
-    // on (the extra damage/component attributes are ignored).
+    // A network entry's key is `id#damage#components` (`resource_key`); fuzzy
+    // mode compares the item id only and exact mode the whole key, upstream's
+    // two amount strategies (`FuzzyDetectorAmountStrategy` vs
+    // `DetectorAmountStrategyImpl`).
     let in_network: u64 = match resource.as_deref() {
-        Some(id) => disks
-            .iter()
-            .flat_map(|disk| disk.entries().iter())
-            .filter(|entry| {
-                let key = entry.key();
-                key == id
-                    || key
-                        .strip_prefix(id)
-                        .is_some_and(|rest| rest.starts_with('#'))
-            })
-            .map(|entry| u64::from(entry.count()))
-            .sum(),
+        Some(key) => detector_amount(
+            disks
+                .iter()
+                .flat_map(|disk| disk.entries().iter())
+                .map(|entry| (entry.key.as_str(), u64::from(entry.count()))),
+            key,
+            fuzzy,
+        ),
         None => 0,
     };
+    // The readout names the resource by its item id, as the pre-slice line did:
+    // the exact/fuzzy difference is the network count and the fuzzy word, not a
+    // key spelling in the chat.
+    let resource_name = resource
+        .as_deref()
+        .map(|key| key.split('#').next().unwrap_or(key))
+        .unwrap_or("none")
+        .to_owned();
     let online = net.online();
     // Upstream's `isActivated` also needs the node active (its network can pay
     // the charge). Compute the readout before the gate so `/refinedstorage info`
@@ -3372,18 +6307,131 @@ fn detector_tick(host: &mut dyn ServerHost, pos: [i32; 3], entity: &mut ModBlock
         host.set_block_property(pos, "powered", if powered { "true" } else { "false" });
         with_core(|core| core.detector_powered.insert(key.clone(), powered));
     }
+    // The menu's data slots: the mode and the amount in two 16-bit halves,
+    // for the detector screen (one write when they changed).
+    let data = detector_menu_data(mode, threshold, fuzzy);
+    if entity.data.len() < DETECTOR_DATA_SLOTS {
+        entity.data.resize(DETECTOR_DATA_SLOTS, 0);
+    }
+    if entity.data[..DETECTOR_DATA_SLOTS] != data {
+        entity.data[..DETECTOR_DATA_SLOTS].copy_from_slice(&data);
+    }
     with_core(|core| {
         core.detector_state.insert(
             key,
             DetectorState {
-                resource: resource.unwrap_or_else(|| "none".to_owned()),
+                resource: resource_name,
                 threshold,
                 mode,
+                fuzzy,
                 in_network,
                 powered,
             },
         );
     });
+}
+
+/// The detector's saved threshold (`DetectorAmount`, an int or a long; a
+/// negative value counts as 0).
+fn detector_amount_of(nbt: &Compound) -> u64 {
+    match field(nbt, DETECTOR_AMOUNT_KEY) {
+        Some(Tag::Int(n)) => (*n).max(0) as u64,
+        Some(Tag::Long(n)) => (*n).max(0) as u64,
+        _ => 0,
+    }
+}
+
+/// The detector's saved mode (`DetectorMode`), upstream's default EQUAL when
+/// absent or unrecognised.
+fn detector_mode_of(nbt: &Compound) -> DetectorMode {
+    match field(nbt, DETECTOR_MODE_KEY) {
+        Some(Tag::String(name)) => detector_mode(&name.to_string_lossy()),
+        _ => DetectorMode::Equal,
+    }
+}
+
+/// The detector filter's saved fuzzy flag (`fm`), off when absent - upstream's
+/// `FilterWithFuzzyMode` default.
+fn detector_fuzzy_of(nbt: &Compound) -> bool {
+    matches!(field(nbt, DETECTOR_FUZZY_KEY), Some(Tag::Byte(1)))
+}
+
+/// A click on a detector opens its menu (`DetectorBlockEntity.createMenu`), as
+/// the tank's use does for its own; Some(Success) only when the menu opened.
+fn detector_open_menu(
+    host: &mut dyn ServerHost,
+    click: &mod_api::BlockClick<'_>,
+) -> Option<InteractionResult> {
+    if kind_at(host, click.pos) != Some(Kind::Detector) {
+        return None;
+    }
+    let level = host.level(click.dimension.key().id())?;
+    let player = host.player(click.player)?;
+    let entity = host.block_entity(level, click.pos)?;
+    matches!(player.open_menu(host, entity), Ok(true)).then_some(InteractionResult::Success)
+}
+
+/// One drawn control of a mod screen: a filled box with its label, in GUI
+/// pixels. A field-like control is drawn dark, as vanilla's text field.
+fn draw_control(
+    draw: &mut dyn DrawContext,
+    at: [f32; 2],
+    width: f32,
+    height: f32,
+    label: &str,
+    field_like: bool,
+) {
+    draw.fill(
+        [at[0], at[1], width, height],
+        if field_like { 0xFF30_3030 } else { 0xFF6E_6E6E },
+    );
+    draw.fill([at[0], at[1], width, 1.0], 0xFF2B_2B2B);
+    draw.text(label, [at[0] + 2.0, at[1] + 4.0], 0xFFFF_FFFF, false);
+}
+
+/// A typed character on the detector's screen: the amount field takes digits
+/// while it has the focus. The field is the mod's own - a container screen has
+/// no text box of the mod's - so the characters arrive through the hook.
+pub(crate) fn on_screen_char(
+    _host: &dyn ClientHost,
+    event: &mut ScreenCharTypedPreEvent<'_>,
+) -> Flow {
+    if !on_detector_screen(event.screen) || !with_core(|core| core.detector_field.focused) {
+        return Flow::Continue;
+    }
+    if with_core(|core| detector_field_type(&mut core.detector_field.text, event.c)) {
+        Flow::Cancel
+    } else {
+        Flow::Continue
+    }
+}
+
+/// A key on the detector's screen: backspace edits the focused amount field,
+/// Enter or Escape leaves it.
+pub(crate) fn on_screen_key(
+    _host: &dyn ClientHost,
+    event: &mut ScreenKeyPressedPreEvent<'_>,
+) -> Flow {
+    if !on_detector_screen(event.screen) || !with_core(|core| core.detector_field.focused) {
+        return Flow::Continue;
+    }
+    match event.key {
+        "key.keyboard.backspace" => {
+            with_core(|core| detector_field_backspace(&mut core.detector_field.text));
+            Flow::Cancel
+        }
+        "key.keyboard.enter" | "key.keyboard.keypad.enter" | "key.keyboard.escape" => {
+            with_core(|core| core.detector_field.focused = false);
+            Flow::Cancel
+        }
+        _ => Flow::Continue,
+    }
+}
+
+/// Whether `screen` is a detector's menu: the mod menu type every detector
+/// opens.
+fn on_detector_screen(screen: &mod_api::ScreenView<'_>) -> bool {
+    screen.menu == Some(DETECTOR_MENU)
 }
 
 /// A storage monitor's tick (slice 20). Upstream's `StorageMonitorBlockEntity`
@@ -3506,6 +6554,7 @@ fn interface_tick(host: &mut dyn ServerHost, pos: [i32; 3], entity: &mut ModBloc
     // the buffer would just move items from a slot back into itself.
     let storages = storages(host, level, &net);
     let mut disks = storages.disks();
+    stamp(host, &mut disks);
 
     let wanted: Vec<Option<String>> = (0..runtime::INTERFACE_SLOTS)
         .map(|slot| {
@@ -3690,6 +6739,7 @@ fn machine_tick(
     let target = neighbour(pos, face);
     let storages = storages(host, level, &net);
     let mut disks = storages.disks();
+    stamp(host, &mut disks);
     let work = Work {
         level,
         target,
@@ -3835,13 +6885,9 @@ fn seed_storage_block(host: &mut dyn ServerHost, event: &mut OnBlockPlacedByEven
     let saved = event.stack.get(&StorageComponent);
     let mut disk = Disk::with_capacity(storage_block_capacity_of(tier));
     if let Some(saved) = saved {
-        let stored: Vec<Net> = saved
-            .stacks
-            .iter()
-            .filter_map(|entry| ItemStack::from_nbt(&*host, entry))
-            .map(|stack| Net::of(&*host, &stack))
-            .collect();
+        let (stored, times) = stored_with_times(&*host, &saved.stacks, &saved.times);
         disk.set_entries(stored);
+        disk.set_times(times);
     }
     // Seed the cache; the block's own tick flushes it into its saved payload.
     with_core(|core| {
@@ -3890,6 +6936,9 @@ fn strip_storage_from_hand(
 
 /// The loot tables of the five storage blocks, as the engine names them in the
 /// dispatched `loot_drops` hook (`<namespace>:blocks/<id>`).
+/// The portable grid's loot table (slice 26): a break of it rolls the block item,
+/// which then rides the disk and the energy.
+const PORTABLE_TABLE: &str = "refinedstorage:blocks/portable_grid";
 const STORAGE_TABLES: [&str; 5] = [
     "refinedstorage:blocks/1k_storage_block",
     "refinedstorage:blocks/4k_storage_block",
@@ -3904,6 +6953,16 @@ const STORAGE_TABLES: [&str; 5] = [
 /// put its `refinedstorage:storage` component on the drop, and supply the item
 /// if the loot table was not asked.
 pub(crate) fn on_loot_drops(host: &mut dyn ServerHost, event: &mut LootDropsEvent<'_>) {
+    if event.context.table == PORTABLE_TABLE {
+        let Some((pos, _state)) = event.context.block else {
+            return;
+        };
+        let dimension = event.context.dimension.to_owned();
+        if let Some((disk, energy)) = take_portable_payload(&dimension, pos) {
+            apply_portable_payload(&*host, event.drops, disk, energy);
+        }
+        return;
+    }
     let Some(tier) = STORAGE_TABLES
         .iter()
         .position(|table| *table == event.context.table)
@@ -3918,17 +6977,14 @@ pub(crate) fn on_loot_drops(host: &mut dyn ServerHost, event: &mut LootDropsEven
             .remove(&(event.context.dimension.to_owned(), pos))
     })
     .unwrap_or_else(|| Disk::with_capacity(storage_block_capacity_of(tier)));
-    let stacks: Vec<Compound> = disk
-        .entries()
-        .iter()
-        .filter_map(|entry| entry.stack().to_nbt(&*host))
-        .collect();
+    let (stacks, times) = saved_stacks(&*host, &disk);
     let mut patch = Compound::new();
     patch.insert(
         COMPONENT.into(),
         StorageComponent.encode(SavedDisk {
             capacity: Some(disk.capacity()),
             stacks,
+            times,
         }),
     );
     let item = keys().storage_block_items[tier];
@@ -4026,6 +7082,26 @@ pub(crate) fn on_block_drops(level: &dyn LevelHost, event: &mut BlockDropsEvent<
     };
     // This pin's `block_drops` hook is not the one fired for a storage block's
     // break; the contents travel on the drop through `on_loot_drops` below.
+    if kind == Kind::PortableGrid {
+        let dimension = event.dimension.key().id().to_owned();
+        let pos = [event.pos.x, event.pos.y, event.pos.z];
+        let item = keys().portable_grid_item;
+        // Only a drop that carries the block item can carry the payload; the
+        // pending entry stays otherwise (and the TTL prunes it).
+        if event.drops.iter().any(|drop| drop.stack.item() == item)
+            && let Some((disk, energy)) = take_portable_payload(&dimension, pos)
+        {
+            let patch = portable_patch(disk.as_ref(), energy);
+            if let Some(drop) = event
+                .drops
+                .iter_mut()
+                .find(|drop| drop.stack.item() == item)
+            {
+                let _ = drop.stack.apply_components(&patch);
+            }
+        }
+        return Flow::Continue;
+    }
     if !kind.carries_contents() {
         return Flow::Continue;
     }
@@ -4251,6 +7327,11 @@ fn without_key(data: &Compound, name: &str) -> Compound {
 struct Core {
     /// Each loaded drive slot that holds a storage disk.
     disks: HashMap<DiskKey, Disk<Net>>,
+    /// Each drive's and grid's comparator answer, by dimension and position:
+    /// what the block's last tick computed, so the block part can answer a
+    /// comparator, and a change can tell the comparators beside it to read
+    /// again (a disk's contents change without the block state changing).
+    comparators: HashMap<(String, [i32; 3]), u32>,
     /// Each loaded storage block's own storage, by dimension and position.
     /// The block's tick flushes changes into its saved payload.
     blocks: HashMap<(String, [i32; 3]), Disk<Net>>,
@@ -4260,12 +7341,29 @@ struct Core {
     /// search box is the client's; a mod's screen has no text field yet, so
     /// `/refinedstorage filter` sets it).
     filters: HashMap<(String, [i32; 3]), String>,
-    /// The connection bits each cable's state was last written with.
-    connections: HashMap<(String, [i32; 3]), u8>,
+    /// Each grid's sort order, by dimension and position: upstream keeps it in
+    /// the menu's sorting side buttons, which the pin's mod screen cannot draw,
+    /// so `/refinedstorage grid <pos> sort` writes it here.
+    sorts: HashMap<(String, [i32; 3]), runtime::SortOrder>,
+    /// Each grid's page, by dimension and position: upstream scrolls the view
+    /// with a scrollbar widget the pin's mod screen cannot draw, so
+    /// `/refinedstorage grid <pos> page` writes it here.
+    pages: HashMap<(String, [i32; 3]), runtime::Page>,
+    /// Each grid's whole view size at its last tick (every entry, not only the
+    /// page), so the `page` command can print and check the page count.
+    page_totals: HashMap<(String, [i32; 3]), usize>,
+    /// Each grid's view type and autocraftable filter, by dimension and
+    /// position: upstream keeps them in the menu's side buttons, which the
+    /// pin's mod screen cannot draw, so `/refinedstorage grid <pos> view|filter`
+    /// writes them here (as it does the sort order and the page).
+    views: HashMap<(String, [i32; 3]), runtime::GridView>,
     /// The `active` state each grid was last written with.
     active: HashMap<(String, [i32; 3]), bool>,
     /// The `powered` state each detector was last written with (slice 19).
     detector_powered: HashMap<(String, [i32; 3]), bool>,
+    /// The detector screen's amount field (slice 39, client): what was typed
+    /// and whether it has the focus. One menu is open at a time.
+    detector_field: DetectorField,
     /// Each detector's last-read configuration and network comparison (slice 19),
     /// which `/refinedstorage info` parses back.
     detector_state: HashMap<(String, [i32; 3]), DetectorState>,
@@ -4283,9 +7381,6 @@ struct Core {
     /// The wireless grids whose menu is open: the player and window id, the
     /// transmitter it is bound to and what it last showed.
     menus: HashMap<(u128, i32), OpenGrid>,
-    /// The energy level each controller's `energy_type` state was last written
-    /// with.
-    energy: HashMap<(String, [i32; 3]), EnergyType>,
     /// The server ticks this world has seen, counted on `server_tick`: the tick
     /// counter the energy readout prints, so a fall over N ticks can be checked
     /// against N ticks rather than against a wall clock.
@@ -4294,6 +7389,30 @@ struct Core {
     /// `block_drops` (slice 10). One entry: two player breaks cannot interleave
     /// inside one `destroyBlock`.
     carried: Option<Carried>,
+    /// A broken portable grid's disk and energy, waiting for that break's drop
+    /// (slice 26): the block's saved data goes away with it, so the drop item
+    /// is the only copy.
+    portable: Option<PortableCarried>,
+}
+
+/// What a broken portable grid hands its drop: the disk it held and the energy
+/// its buffer had, both as the item's own components.
+#[derive(Clone)]
+struct PortableCarried {
+    dimension: String,
+    pos: [i32; 3],
+    tick: u64,
+    disk: Option<Compound>,
+    energy: u32,
+}
+
+/// The detector screen's amount field (slice 39, client): the text being typed
+/// and whether a click focused it. The committed value travels to the server as
+/// a menu button id, so the text itself never leaves the client.
+#[derive(Clone, Debug, Default)]
+struct DetectorField {
+    text: String,
+    focused: bool,
 }
 
 /// A detector's last-read configuration and comparison (slice 19), cached by
@@ -4303,6 +7422,7 @@ struct DetectorState {
     resource: String,
     threshold: u64,
     mode: DetectorMode,
+    fuzzy: bool,
     in_network: u64,
     powered: bool,
 }
@@ -4370,6 +7490,61 @@ pub(crate) fn on_right_click_block(
     {
         bind_grid(host, event.click.player, event.click.hand, pos, held);
         return Flow::Cancel;
+    }
+    // A portable grid block opens its own view on a right click; sneak-use
+    // with the item in hand is the placement and is left alone.
+    if kind_at(host, pos) == Some(Kind::PortableGrid) {
+        let sneaking = host
+            .player(event.click.player)
+            .and_then(|player| player.entity().is_shift_key_down(host))
+            .unwrap_or(false);
+        let holding = event
+            .click
+            .stack
+            .is_some_and(|held| held.item() == keys().portable_grid_item);
+        if !(sneaking && holding) {
+            let dimension = host.dimension().to_owned();
+            open_portable_menu(host, event.click.player, Holder::Block { dimension, pos });
+            return Flow::Cancel;
+        }
+        return Flow::Continue;
+    }
+    // A crafting grid opens its own menu on a right click; sneak-use with the
+    // item in hand is the placement and is left alone. Every dyed crafting
+    // grid's item is one too (the item id is the block id).
+    if kind_at(host, pos) == Some(Kind::CraftingGrid) {
+        let sneaking = host
+            .player(event.click.player)
+            .and_then(|player| player.entity().is_shift_key_down(host))
+            .unwrap_or(false);
+        let holding = event.click.stack.is_some_and(|held| {
+            held.item() == keys().crafting_grid_item
+                || Kind::from_block(&held.item().id(&*host)) == Some(Kind::CraftingGrid)
+        });
+        if !(sneaking && holding) {
+            let dimension = host.dimension().to_owned();
+            open_crafting_menu(host, event.click.player, dimension, pos);
+            return Flow::Cancel;
+        }
+        return Flow::Continue;
+    }
+    // The pattern grid opens its own menu the same way (slice 28; every dyed
+    // pattern grid's item is one too).
+    if kind_at(host, pos) == Some(Kind::PatternGrid) {
+        let sneaking = host
+            .player(event.click.player)
+            .and_then(|player| player.entity().is_shift_key_down(host))
+            .unwrap_or(false);
+        let holding = event.click.stack.is_some_and(|held| {
+            held.item() == keys().pattern_grid_item
+                || Kind::from_block(&held.item().id(&*host)) == Some(Kind::PatternGrid)
+        });
+        if !(sneaking && holding) {
+            let dimension = host.dimension().to_owned();
+            open_pattern_menu(host, event.click.player, dimension, pos);
+            return Flow::Cancel;
+        }
+        return Flow::Continue;
     }
     if kind_at(host, pos) != Some(Kind::DiskDrive) {
         return Flow::Continue;
@@ -4473,6 +7648,89 @@ fn insert_disk(
     }
 }
 
+/// Read a portable grid's disk and energy before its removal, and hold them
+/// for the break's own drop.
+fn take_portable(host: &mut dyn ServerHost, pos: [i32; 3]) {
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let Some(entity) = host.block_entity(level, pos) else {
+        return;
+    };
+    let Some(data) = entity.data(&*host) else {
+        return;
+    };
+    let disk = match field(&data, PORTABLE_DISK_KEY) {
+        Some(Tag::Compound(disk)) if !disk.is_empty() => Some(disk.clone()),
+        _ => None,
+    };
+    let energy = match field(&data, ENERGY_KEY) {
+        Some(Tag::Int(energy)) => u32::try_from(*energy).unwrap_or(0),
+        _ => 0,
+    };
+    if disk.is_none() && energy == 0 {
+        return;
+    }
+    let dimension = host.dimension().to_owned();
+    let tick = with_core(|core| core.ticks);
+    with_core(|core| {
+        core.portable = Some(PortableCarried {
+            dimension,
+            pos,
+            tick,
+            disk,
+            energy,
+        })
+    });
+}
+
+/// Take the pending payload of a portable grid broken at this position, once.
+fn take_portable_payload(dimension: &str, pos: [i32; 3]) -> Option<(Option<Compound>, u32)> {
+    with_core(|core| {
+        let carried = core.portable.take()?;
+        if carried.dimension != dimension || carried.pos != pos {
+            core.portable = Some(carried);
+            return None;
+        }
+        Some((carried.disk, carried.energy))
+    })
+}
+
+/// The components a portable grid's payload is written as: its disk and its
+/// charge, both read back by the item form.
+fn portable_patch(disk: Option<&Compound>, energy: u32) -> Compound {
+    let mut patch = Compound::new();
+    if let Some(disk) = disk {
+        patch.insert(PORTABLE_DISK_COMPONENT.into(), Tag::Compound(disk.clone()));
+    }
+    if energy > 0 {
+        patch.insert(
+            ENERGY_COMPONENT.into(),
+            Tag::Int(i32::try_from(energy).unwrap_or(i32::MAX)),
+        );
+    }
+    patch
+}
+
+/// Put a portable grid's payload on its own dropped item, or hand the disk to
+/// the ground when no item of the grid is in the list (never discards it).
+fn apply_portable_payload(
+    host: &dyn Host,
+    drops: &mut Vec<ItemStack>,
+    disk: Option<Compound>,
+    energy: u32,
+) {
+    let item = keys().portable_grid_item;
+    let patch = portable_patch(disk.as_ref(), energy);
+    if let Some(drop) = drops.iter_mut().find(|drop| drop.item() == item) {
+        let _ = drop.apply_components(&patch);
+        return;
+    }
+    if let Some(stack) = disk.and_then(|disk| ItemStack::from_nbt(host, &disk)) {
+        drops.push(stack);
+    }
+}
+
 fn tell(host: &mut dyn ServerHost, uuid: u128, line: &str) {
     if let Some(player) = host.player(uuid) {
         let _ = player.tell(host, Text::literal(line));
@@ -4555,9 +7813,61 @@ pub(crate) fn on_register_commands(event: &mut RegisterCommandsEvent<'_>) {
     // `/refinedstorage energy` for the network's buffer — and the same operator
     // gate, because it writes the item's buffer.
     event.commands.push(Command::new("refinedstorage grid"));
+    // The grid block's sort order, page, view type, autocraftable filter and
+    // redstone mode (upstream's sorting-type/direction side buttons, scrollbar
+    // and redstone-mode side button, which the pin's mod screen has no widget
+    // for). Split by form like the drive's: the bare readout mutates nothing
+    // and stays level 0; the form that writes the setting is an operator usage,
+    // re-checked in the body.
+    event
+        .commands
+        .push(Command::new("refinedstorage grid <pos:block_pos>"));
+    event.commands.push(Command::op(
+        "refinedstorage grid <pos:block_pos> <setting:word> [value:word] [value2:word]",
+        runtime::MUTATING_COMMAND_LEVEL,
+    ));
     event.commands.push(Command::op(
         "refinedstorage charge <amount:integer>",
         runtime::ENERGY_LEVEL,
+    ));
+    // The pattern grid's type: upstream switches it with a GUI button
+    // (`PatternTypeButton`) the pin cannot draw, so a command reads and
+    // writes it, like `/refinedstorage relay`. Split by form: the readout
+    // mutates nothing and stays level 0; the form that writes the block
+    // property is an operator usage, re-checked in the body.
+    event
+        .commands
+        .push(Command::new("refinedstorage pattern <pos:block_pos>"));
+    event.commands.push(Command::op(
+        "refinedstorage pattern <pos:block_pos> [type:word]",
+        runtime::MUTATING_COMMAND_LEVEL,
+    ));
+    // The storage block's configuration (upstream's storage screen side
+    // buttons: access mode, void excess, insert/extract priority, fuzzy mode).
+    // The pin draws no such screen, so a command reads and writes the same
+    // fields, like `/refinedstorage relay`. Split by form: the bare readout
+    // mutates nothing and stays level 0; the form that writes the block
+    // entity's saved data is an operator usage, re-checked in the body.
+    event
+        .commands
+        .push(Command::new("refinedstorage storage <pos:block_pos>"));
+    event.commands.push(Command::op(
+        "refinedstorage storage <pos:block_pos> <setting:word> [value:word] [value2:word]",
+        runtime::MUTATING_COMMAND_LEVEL,
+    ));
+    // The disk drive's configuration (upstream's drive screen side buttons:
+    // access mode, void excess, insert/extract priority, redstone mode, filter
+    // mode, fuzzy mode; the filter entries are the same saved filter the
+    // storage block reads). The pin draws no such screen, so a command reads
+    // and writes the fields, like `/refinedstorage storage`. Split by form: the
+    // bare readout stays level 0, the writing form is an operator usage
+    // re-checked in the body.
+    event
+        .commands
+        .push(Command::new("refinedstorage drive <pos:block_pos>"));
+    event.commands.push(Command::op(
+        "refinedstorage drive <pos:block_pos> <setting:word> [value:word] [value2:text]",
+        runtime::MUTATING_COMMAND_LEVEL,
     ));
 }
 
@@ -4577,7 +7887,37 @@ pub(crate) fn on_run_mod_command(
         return Flow::Cancel;
     }
     if sub == "grid" {
-        grid_buffer(host, event.source);
+        let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos") else {
+            grid_buffer(host, event.source);
+            return Flow::Cancel;
+        };
+        let setting = match event.command.argument("setting") {
+            Some(CommandArgumentValue::String(setting)) => Some(setting.clone()),
+            _ => None,
+        };
+        let Some(setting) = setting else {
+            grid_readout(host, *pos);
+            return Flow::Cancel;
+        };
+        // Writing a grid setting changes a grid from any coordinates the caller
+        // names, so it is an operator action (declared on the usage and asked
+        // again here), like the grid search.
+        if !runtime::may_mutate_network(event.source.permission().level()) {
+            feedback(
+                host,
+                "Only an operator may set a grid's settings (permission level 2).",
+            );
+            return Flow::Cancel;
+        }
+        let value = match event.command.argument("value") {
+            Some(CommandArgumentValue::String(value)) => value.clone(),
+            _ => String::new(),
+        };
+        let value2 = match event.command.argument("value2") {
+            Some(CommandArgumentValue::String(value)) => Some(value.clone()),
+            _ => None,
+        };
+        grid_setting_cmd(host, *pos, &setting, &value, value2.as_deref());
         return Flow::Cancel;
     }
     if sub == "monitor" {
@@ -4645,6 +7985,116 @@ pub(crate) fn on_run_mod_command(
             return Flow::Cancel;
         }
         relay_config(host, *pos, state);
+        return Flow::Cancel;
+    }
+    if sub == "pattern" {
+        let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos") else {
+            feedback(
+                host,
+                "Usage: /refinedstorage pattern <x> <y> <z> [crafting|processing]",
+            );
+            return Flow::Cancel;
+        };
+        match event.command.argument("type") {
+            Some(CommandArgumentValue::String(text)) => {
+                let text = text.clone();
+                // The write form changes a block property from any
+                // coordinates, so it is an operator action: declared on the
+                // usage (`Command::op`) and asked again here.
+                if !runtime::may_mutate_network(event.source.permission().level()) {
+                    feedback(
+                        host,
+                        "Only an operator may change a pattern grid's type (permission level 2).",
+                    );
+                    return Flow::Cancel;
+                }
+                let Some(pattern) = runtime::PatternType::from_name(&text) else {
+                    feedback(
+                        host,
+                        &format!("Unknown pattern type {text}: use crafting or processing."),
+                    );
+                    return Flow::Cancel;
+                };
+                pattern_config(host, *pos, Some(pattern));
+            }
+            _ => pattern_config(host, *pos, None),
+        }
+        return Flow::Cancel;
+    }
+    if sub == "storage" {
+        let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos") else {
+            feedback(
+                host,
+                "Usage: /refinedstorage storage <x> <y> <z> [access|void|priority|redstone|fuzzy <value>]",
+            );
+            return Flow::Cancel;
+        };
+        let setting = match event.command.argument("setting") {
+            Some(CommandArgumentValue::String(setting)) => Some(setting.clone()),
+            _ => None,
+        };
+        let Some(setting) = setting else {
+            storage_readout(host, *pos);
+            return Flow::Cancel;
+        };
+        // Writing the configuration changes a block from any coordinates the
+        // caller names, so it is an operator action (declared on the usage and
+        // asked again here), like the relay toggle.
+        if !runtime::may_mutate_network(event.source.permission().level()) {
+            feedback(
+                host,
+                "Only an operator may configure a storage block (permission level 2).",
+            );
+            return Flow::Cancel;
+        }
+        let value = match event.command.argument("value") {
+            Some(CommandArgumentValue::String(value)) => value.clone(),
+            _ => String::new(),
+        };
+        let value2 = match event.command.argument("value2") {
+            Some(CommandArgumentValue::String(value)) => Some(value.clone()),
+            _ => None,
+        };
+        storage_config_cmd(host, *pos, &setting, &value, value2.as_deref());
+        return Flow::Cancel;
+    }
+    if sub == "drive" {
+        let Some(CommandArgumentValue::BlockPos(pos)) = event.command.argument("pos") else {
+            feedback(
+                host,
+                "Usage: /refinedstorage drive <x> <y> <z> \
+                 [access|void|priority|redstone|filter|fuzzy <value>] \
+                 (filter add|remove <resource>, filter clear)",
+            );
+            return Flow::Cancel;
+        };
+        let setting = match event.command.argument("setting") {
+            Some(CommandArgumentValue::String(setting)) => Some(setting.clone()),
+            _ => None,
+        };
+        let Some(setting) = setting else {
+            drive_readout(host, *pos);
+            return Flow::Cancel;
+        };
+        // Writing the drive's configuration changes a block from any
+        // coordinates the caller names, so it is an operator action (declared
+        // on the usage and asked again here), like the storage block's.
+        if !runtime::may_mutate_network(event.source.permission().level()) {
+            feedback(
+                host,
+                "Only an operator may configure a disk drive (permission level 2).",
+            );
+            return Flow::Cancel;
+        }
+        let value = match event.command.argument("value") {
+            Some(CommandArgumentValue::String(value)) => value.clone(),
+            _ => String::new(),
+        };
+        let value2 = match event.command.argument("value2") {
+            Some(CommandArgumentValue::String(value)) => Some(value.clone()),
+            _ => None,
+        };
+        drive_config_cmd(host, *pos, &setting, &value, value2.as_deref());
         return Flow::Cancel;
     }
     if sub == "charge" {
@@ -4767,7 +8217,21 @@ fn bound(host: &mut dyn ServerHost, source: &CommandSource) {
     }
 }
 
-/// The body of `/refinedstorage grid`: the held wireless grid's own buffer,
+/// The name a grid item reads as in the commands, none for a non-grid item:
+/// the wireless grid and the portable grid share one `refinedstorage:energy`
+/// component and one item energy capability shape.
+fn grid_item_name(item: ItemKey) -> Option<&'static str> {
+    let keys = keys();
+    if item == keys.wireless_grid {
+        Some("Wireless grid")
+    } else if item == keys.portable_grid_item {
+        Some("Portable grid")
+    } else {
+        None
+    }
+}
+
+/// The body of `/refinedstorage grid`: the held grid's own buffer,
 /// read from the item's `refinedstorage:energy` component through the same
 /// capability a charge goes through, with the server tick the reading was taken
 /// at (so a fall can be checked against ticks, not a wall clock).
@@ -4783,18 +8247,18 @@ fn grid_buffer(host: &mut dyn ServerHost, source: &CommandSource) {
         feedback(host, "No item in the main hand.");
         return;
     };
-    if stack.item() != keys().wireless_grid {
-        feedback(host, "The item in the main hand is not a wireless grid.");
+    let Some(name) = grid_item_name(stack.item()) else {
+        feedback(host, "The item in the main hand is not a grid.");
         return;
-    }
+    };
     let Some((stored, capacity)) = grid_energy(host, uuid, Hand::Main) else {
-        feedback(host, "The wireless grid has no energy buffer.");
+        feedback(host, &format!("The {name} has no energy buffer."));
         return;
     };
     let ticks = with_core(|core| core.ticks);
     feedback(
         host,
-        &format!("Wireless grid energy: {stored}/{capacity} FE, t={ticks}"),
+        &format!("{name} energy: {stored}/{capacity} FE, t={ticks}"),
     );
 }
 
@@ -4817,12 +8281,12 @@ fn charge_grid(host: &mut dyn ServerHost, source: &CommandSource, amount: u32) {
         feedback(host, "No item in the main hand.");
         return;
     };
-    if stack.item() != keys().wireless_grid {
-        feedback(host, "The item in the main hand is not a wireless grid.");
+    let Some(name) = grid_item_name(stack.item()) else {
+        feedback(host, "The item in the main hand is not a grid.");
         return;
-    }
+    };
     let Some(handler) = place.capability(host, &ITEM_ENERGY) else {
-        feedback(host, "The item in the main hand is not a wireless grid.");
+        feedback(host, &format!("The {name} has no energy buffer."));
         return;
     };
     let before = handler.amount(host);
@@ -4848,7 +8312,7 @@ fn charge_grid(host: &mut dyn ServerHost, source: &CommandSource, amount: u32) {
     let after = handler.amount(host);
     feedback(
         host,
-        &format!("Wireless grid energy: {after}/{capacity} FE (was {before})"),
+        &format!("{name} energy: {after}/{capacity} FE (was {before})"),
     );
 }
 
@@ -4894,6 +8358,283 @@ fn relay_config(host: &mut dyn ServerHost, pos: [i32; 3], set: Option<bool>) {
             facing,
             if on { "on" } else { "off" }
         ),
+    );
+}
+
+/// The storage block's configuration: read it back, and write one setting when
+/// `setting` is given (upstream's storage screen side buttons; the pin draws no
+/// such screen, so this command is the route, like `/refinedstorage relay`).
+/// `access` takes insert_extract/insert/extract, `void` and `fuzzy` on/off,
+/// `priority` one or two ints (insert, and extract when given).
+fn storage_config_cmd(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    setting: &str,
+    value: &str,
+    value2: Option<&str>,
+) {
+    if kind_at(host, pos) != Some(Kind::StorageBlock) {
+        feedback(host, "No storage block there.");
+        return;
+    }
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let mut payload = Compound::new();
+    match setting.to_ascii_lowercase().as_str() {
+        "access" => {
+            let Some(access) = runtime::AccessMode::from_name(value) else {
+                feedback(
+                    host,
+                    &format!("Unknown access mode {value}: use insert_extract, insert or extract."),
+                );
+                return;
+            };
+            payload.insert(STORAGE_ACCESS_KEY.into(), Tag::Int(access.saved()));
+        }
+        "void" => {
+            let Some(void_excess) = on_off(value) else {
+                feedback(
+                    host,
+                    &format!("Unknown value {value} for void: use on or off."),
+                );
+                return;
+            };
+            payload.insert(
+                STORAGE_VOID_EXCESS_KEY.into(),
+                Tag::Byte(i8::from(void_excess)),
+            );
+        }
+        "fuzzy" => {
+            let Some(fuzzy) = on_off(value) else {
+                feedback(
+                    host,
+                    &format!("Unknown value {value} for fuzzy: use on or off."),
+                );
+                return;
+            };
+            payload.insert(STORAGE_FUZZY_KEY.into(), Tag::Byte(i8::from(fuzzy)));
+        }
+        "priority" => {
+            let Ok(insert_priority) = value.parse::<i32>() else {
+                feedback(
+                    host,
+                    &format!("Unknown insert priority {value}: use an integer."),
+                );
+                return;
+            };
+            payload.insert(
+                STORAGE_INSERT_PRIORITY_KEY.into(),
+                Tag::Int(insert_priority),
+            );
+            if let Some(second) = value2 {
+                let Ok(extract_priority) = second.parse::<i32>() else {
+                    feedback(
+                        host,
+                        &format!("Unknown extract priority {second}: use an integer."),
+                    );
+                    return;
+                };
+                payload.insert(
+                    STORAGE_EXTRACT_PRIORITY_KEY.into(),
+                    Tag::Int(extract_priority),
+                );
+            }
+        }
+        "redstone" => {
+            let config = storage_block_config_at(&*host, level, pos);
+            match config.with_redstone(value) {
+                Ok(config) => {
+                    payload.insert(REDSTONE_MODE_KEY.into(), Tag::Int(config.redstone.saved()));
+                }
+                Err(message) => {
+                    feedback(host, &message);
+                    return;
+                }
+            }
+        }
+        other => {
+            feedback(
+                host,
+                &format!(
+                    "Unknown storage setting {other}: use access, void, priority, \
+                     redstone or fuzzy."
+                ),
+            );
+            return;
+        }
+    }
+    let Some(entity) = host.block_entity(level, pos) else {
+        feedback(host, "No storage block entity there.");
+        return;
+    };
+    if entity.merge_data(host, payload).is_err() {
+        feedback(host, "The storage block refused the configuration write.");
+        return;
+    }
+    storage_readout(host, pos);
+}
+
+/// The storage block's configuration line: the parsed reply of
+/// `/refinedstorage storage <pos>` and the tail of its info line.
+fn storage_readout(host: &mut dyn ServerHost, pos: [i32; 3]) {
+    if kind_at(host, pos) != Some(Kind::StorageBlock) {
+        feedback(host, "No storage block there.");
+        return;
+    }
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let config = storage_block_config_at(&*host, level, pos);
+    feedback(
+        host,
+        &format!(
+            "Storage block at {},{},{}: {}",
+            pos[0],
+            pos[1],
+            pos[2],
+            storage_block_config_text(&config)
+        ),
+    );
+}
+
+/// A command's on/off (or true/false) word.
+fn on_off(text: &str) -> Option<bool> {
+    if text.eq_ignore_ascii_case("on") || text.eq_ignore_ascii_case("true") {
+        Some(true)
+    } else if text.eq_ignore_ascii_case("off") || text.eq_ignore_ascii_case("false") {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// The disk drive's configuration: read it back, and write one setting when
+/// `setting` is given (upstream's drive screen side buttons; the pin draws no
+/// such screen, so this command is the route, like `/refinedstorage storage`).
+/// `access` takes insert_extract/insert/extract; `void` and `fuzzy` on/off;
+/// `priority` one or two ints (insert, and extract when given); `filter` the
+/// filter's mode (allow or block) or an entry action (`add`/`remove` with the
+/// resource, `clear`).
+fn drive_config_cmd(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    setting: &str,
+    value: &str,
+    second: Option<&str>,
+) {
+    if kind_at(host, pos) != Some(Kind::DiskDrive) {
+        feedback(host, "No disk drive there.");
+        return;
+    }
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let config = drive_config_at(&*host, level, pos);
+    let config = match config.with_setting(setting, value, second) {
+        Ok(config) => config,
+        Err(message) => {
+            feedback(host, &message);
+            return;
+        }
+    };
+    let Some(entity) = host.block_entity(level, pos) else {
+        feedback(host, "No disk drive entity there.");
+        return;
+    };
+    if entity.merge_data(host, drive_config_data(&config)).is_err() {
+        feedback(host, "The disk drive refused the configuration write.");
+        return;
+    }
+    drive_readout(host, pos);
+}
+
+/// The saved payload of a drive's configuration write: upstream's own keys
+/// (`am`/`ve`/`pri`/`epri`/`fm`/`rm`), this port's filter mode word and the
+/// filter entries (the same saved filter the storage block reads, written in
+/// the block's data).
+fn drive_config_data(config: &runtime::DriveConfig) -> Compound {
+    let mut payload = Compound::new();
+    payload.insert(
+        STORAGE_ACCESS_KEY.into(),
+        Tag::Int(config.config.access.saved()),
+    );
+    payload.insert(
+        STORAGE_VOID_EXCESS_KEY.into(),
+        Tag::Byte(i8::from(config.config.void_excess)),
+    );
+    payload.insert(
+        STORAGE_INSERT_PRIORITY_KEY.into(),
+        Tag::Int(config.config.insert_priority),
+    );
+    payload.insert(
+        STORAGE_EXTRACT_PRIORITY_KEY.into(),
+        Tag::Int(config.config.extract_priority),
+    );
+    payload.insert(
+        STORAGE_FUZZY_KEY.into(),
+        Tag::Byte(i8::from(config.config.fuzzy)),
+    );
+    payload.insert(
+        STORAGE_FILTER_MODE_KEY.into(),
+        Tag::String(config.filter.mode().as_str().into()),
+    );
+    payload.insert(
+        STORAGE_FILTER_KEY.into(),
+        Tag::List(
+            config
+                .filter
+                .entries()
+                .iter()
+                .map(|entry| Tag::String(entry.as_str().into()))
+                .collect(),
+        ),
+    );
+    payload.insert(REDSTONE_MODE_KEY.into(), Tag::Int(config.redstone.saved()));
+    payload
+}
+
+/// The disk drive's configuration line: the parsed reply of
+/// `/refinedstorage drive <pos>`.
+fn drive_readout(host: &mut dyn ServerHost, pos: [i32; 3]) {
+    if kind_at(host, pos) != Some(Kind::DiskDrive) {
+        feedback(host, "No disk drive there.");
+        return;
+    }
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let config = drive_config_at(&*host, level, pos);
+    feedback(
+        host,
+        &format!(
+            "Disk drive at {},{},{}: {}",
+            pos[0],
+            pos[1],
+            pos[2],
+            drive_config_text(&config)
+        ),
+    );
+}
+
+/// The pattern grid's type: read it back, and write it when `set` is some
+/// (upstream's `PatternTypeButton`; the pin cannot draw a GUI button).
+fn pattern_config(host: &mut dyn ServerHost, pos: [i32; 3], set: Option<runtime::PatternType>) {
+    if kind_at(host, pos) != Some(Kind::PatternGrid) {
+        feedback(host, "No pattern grid there.");
+        return;
+    }
+    if let Some(pattern) = set {
+        host.set_block_property(pos, PATTERN_TYPE_PROPERTY, pattern.as_str());
+    }
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let pattern = pattern_type(&*host, level, pos);
+    let at = format!("{},{},{}", pos[0], pos[1], pos[2]);
+    feedback(
+        host,
+        &format!("Pattern grid at {at}: type {}", pattern.as_str()),
     );
 }
 
@@ -4954,6 +8695,7 @@ fn monitor_cmd(
             let net = network_at(host, pos);
             let storages = storages(host, level, &net);
             let mut disks = storages.disks();
+            stamp(host, &mut disks);
             let dimension = host.dimension().to_owned();
             let moved = host
                 .transaction(|host, tx| {
@@ -4988,6 +8730,7 @@ fn monitor_cmd(
             let net = network_at(host, pos);
             let storages = storages(host, level, &net);
             let mut disks = storages.disks();
+            stamp(host, &mut disks);
             let entries: Vec<(String, u32)> = disks
                 .iter()
                 .flat_map(|d| d.entries().iter())
@@ -5095,7 +8838,50 @@ pub(crate) fn on_block_entity_submit(
     event.draw.keep();
 }
 
+/// `/refinedstorage info` on a portable grid: its disk, its items and its own
+/// buffer - it is a standalone grid, so there is no network census to print.
+fn portable_info(host: &mut dyn ServerHost, pos: [i32; 3]) {
+    let Some(level) = host.level(host.dimension()) else {
+        return;
+    };
+    let Some(entity) = host.block_entity(level, pos) else {
+        return;
+    };
+    let data = entity.data(&*host).unwrap_or_default();
+    let disk = match field(&data, PORTABLE_DISK_KEY) {
+        Some(Tag::Compound(disk)) if !disk.is_empty() => ItemStack::from_nbt(&*host, disk),
+        _ => None,
+    };
+    let stored = level
+        .capability(host, &ENERGY, pos, None)
+        .map_or(0, |handler| handler.amount(host));
+    let active = runtime::portable_active(disk.is_some(), stored);
+    let (items, resources) = match &disk {
+        Some(stack) => {
+            let read = read_disk(&*host, stack);
+            (read.total(), runtime::aggregate(&[read]).len())
+        }
+        None => (0, 0),
+    };
+    feedback(
+        host,
+        &format!(
+            "Portable grid at {},{},{}: {} disk, {items} items in {resources} resources, energy {stored}/{} FE, {}",
+            pos[0],
+            pos[1],
+            pos[2],
+            if disk.is_some() { "1" } else { "0" },
+            runtime::PORTABLE_GRID_CAPACITY,
+            if active { "active" } else { "inactive" },
+        ),
+    );
+}
+
 fn info(host: &mut dyn ServerHost, pos: [i32; 3]) {
+    if kind_at(host, pos) == Some(Kind::PortableGrid) {
+        portable_info(host, pos);
+        return;
+    }
     if kind_at(host, pos).is_none() {
         feedback(host, "No Refined Storage network block there.");
         return;
@@ -5171,6 +8957,8 @@ fn info(host: &mut dyn ServerHost, pos: [i32; 3]) {
         (Kind::Interface, "interface"),
         (Kind::Relay, "relay"),
         (Kind::StorageBlock, "storage block"),
+        (Kind::CraftingGrid, "crafting grid"),
+        (Kind::PatternGrid, "pattern grid"),
     ] {
         let count = net.count(kind);
         if count > 0 {
@@ -5193,6 +8981,12 @@ fn info(host: &mut dyn ServerHost, pos: [i32; 3]) {
             },
         ),
     );
+    if kind_at(host, pos) == Some(Kind::CraftingGrid) {
+        crafting_info(host, pos);
+    }
+    if kind_at(host, pos) == Some(Kind::PatternGrid) {
+        pattern_info(host, pos);
+    }
     if kind_at(host, pos) == Some(Kind::WirelessTransmitter) {
         let range = host
             .level(host.dimension())
@@ -5276,14 +9070,19 @@ fn info(host: &mut dyn ServerHost, pos: [i32; 3]) {
             3 => "64k",
             _ => "creative",
         };
+        let filter = storage_filter_at(host, level, pos);
+        let config = storage_block_config_at(&*host, level, pos);
         feedback(
             host,
             &format!(
-                "Storage block at {},{},{}: {name}, {stored}/{room} items, {} FE/tick",
+                "Storage block at {},{},{}: {name}, {stored}/{room} items, {} FE/tick, filter {} [{}], {}",
                 pos[0],
                 pos[1],
                 pos[2],
                 runtime::storage_block_usage(tier),
+                filter.mode().as_str(),
+                filter.entries().join(", "),
+                storage_block_config_text(&config),
             ),
         );
     }
@@ -5316,7 +9115,7 @@ fn info(host: &mut dyn ServerHost, pos: [i32; 3]) {
                 feedback(
                     host,
                     &format!(
-                        "Detector at {},{},{}: {} {} {}, network {}, {}, {} FE/tick",
+                        "Detector at {},{},{}: {} {} {}, network {}, {}, fuzzy {}, {} FE/tick",
                         pos[0],
                         pos[1],
                         pos[2],
@@ -5329,6 +9128,7 @@ fn info(host: &mut dyn ServerHost, pos: [i32; 3]) {
                         } else {
                             "unpowered"
                         },
+                        if state.fuzzy { "on" } else { "off" },
                         runtime::DETECTOR_USAGE,
                     ),
                 );
@@ -5509,6 +9309,197 @@ fn filter_at(host: &mut dyn ServerHost, pos: [i32; 3], filter: &str) {
     }
 }
 
+/// The grid's sort order, page, view type, autocraftable filter and redstone
+/// mode: the parsed reply of `/refinedstorage grid <pos>`.
+fn grid_readout(host: &mut dyn ServerHost, pos: [i32; 3]) {
+    if kind_at(host, pos) != Some(Kind::Grid) {
+        feedback(host, "No grid there.");
+        return;
+    }
+    let dimension = host.dimension().to_owned();
+    let (order, page, total, grid) = with_core(|core| {
+        let key = (dimension.clone(), pos);
+        (
+            core.sorts.get(&key).copied().unwrap_or_default(),
+            core.pages.get(&key).copied().unwrap_or_default(),
+            core.page_totals.get(&key).copied().unwrap_or(0),
+            core.views.get(&key).copied().unwrap_or_default(),
+        )
+    });
+    let redstone = host
+        .level(host.dimension())
+        .map(|level| grid_config_at(&*host, level, pos).redstone)
+        .unwrap_or_default();
+    feedback(
+        host,
+        &format!(
+            "Grid at {},{},{}: sort {}, page {}, {}, redstone {}",
+            pos[0],
+            pos[1],
+            pos[2],
+            order.label(),
+            page.label(total, GRID_SLOTS),
+            grid.label(),
+            redstone.as_str()
+        ),
+    );
+}
+
+/// Why a `view` or `filter` write is refused, in the player's words.
+fn view_refusal(error: runtime::ViewError) -> String {
+    match error {
+        runtime::ViewError::UnknownView(name) => {
+            format!("Unknown view {name}: use all, storable or craftable.")
+        }
+        runtime::ViewError::UnknownFilter(name) => {
+            format!("Unknown filter {name}: use autocraftable.")
+        }
+        runtime::ViewError::UnknownFilterValue(value) => {
+            format!("Unknown filter value {value}: use on or off.")
+        }
+        runtime::ViewError::NoAutocraftingSystem => "The craftable view and the autocraftable filter need an autocrafting system (blocked(no-autocrafting-system)): this port has no pattern and no crafting queue.".to_owned(),
+    }
+}
+
+/// `/refinedstorage grid <pos> sort <field> [direction]`, `<pos> page <n>`,
+/// `<pos> view <all|storable|craftable>`, `<pos> redstone <ignore|high|low>` and
+/// `<pos> filter [autocraftable] <on|off>`: write the grid's sort order, page,
+/// view type, redstone mode or autocraftable filter. Upstream's sorting and
+/// scrolling are side buttons, a scrollbar widget and a redstone-mode side
+/// button the pin's mod screen cannot draw, so the command is the route, like
+/// the drive's settings.
+fn grid_setting_cmd(
+    host: &mut dyn ServerHost,
+    pos: [i32; 3],
+    setting: &str,
+    value: &str,
+    second: Option<&str>,
+) {
+    if kind_at(host, pos) != Some(Kind::Grid) {
+        feedback(host, "No grid there.");
+        return;
+    }
+    if setting == "redstone" {
+        let Some(level) = host.level(host.dimension()) else {
+            return;
+        };
+        let config = grid_config_at(&*host, level, pos);
+        let config = match config.with_redstone(value) {
+            Ok(config) => config,
+            Err(message) => {
+                feedback(host, &message);
+                return;
+            }
+        };
+        let Some(entity) = host.block_entity(level, pos) else {
+            feedback(host, "No grid entity there.");
+            return;
+        };
+        if entity.merge_data(host, grid_config_data(&config)).is_err() {
+            feedback(host, "The grid refused the configuration write.");
+            return;
+        }
+        grid_readout(host, pos);
+        return;
+    }
+    if setting == "page" {
+        if value.is_empty() {
+            feedback(host, "Usage: /refinedstorage grid <pos> page <n>.");
+            return;
+        }
+        let Ok(index) = value.parse::<usize>() else {
+            feedback(host, &format!("Page {value} is not a number."));
+            return;
+        };
+        let dimension = host.dimension().to_owned();
+        let total = with_core(|core| {
+            core.page_totals
+                .get(&(dimension.clone(), pos))
+                .copied()
+                .unwrap_or(0)
+        });
+        let page = match runtime::Page::new(index).checked(total, GRID_SLOTS) {
+            Ok(page) => page,
+            Err(runtime::PageError::OutOfRange { page, pages }) => {
+                let plural = if pages == 1 { "" } else { "s" };
+                feedback(
+                    host,
+                    &format!("Page {page} is out of range: the grid has {pages} page{plural}."),
+                );
+                return;
+            }
+        };
+        with_core(|core| core.pages.insert((dimension, pos), page));
+        grid_readout(host, pos);
+        return;
+    }
+    if setting == "sort" {
+        let order = match runtime::SortOrder::parse(value, second) {
+            Ok(order) => order,
+            Err(runtime::SortError::UnknownField(name)) => {
+                feedback(
+                    host,
+                    &format!("Unknown sort field {name}: use quantity, name, id or last_modified."),
+                );
+                return;
+            }
+            Err(runtime::SortError::UnknownDirection(name)) => {
+                feedback(
+                    host,
+                    &format!("Unknown sort direction {name}: use asc or desc."),
+                );
+                return;
+            }
+        };
+        let dimension = host.dimension().to_owned();
+        with_core(|core| core.sorts.insert((dimension, pos), order));
+        grid_readout(host, pos);
+        return;
+    }
+    if setting == "view" {
+        let view = match runtime::ViewType::from_name(value) {
+            Ok(view) => view,
+            Err(error) => {
+                feedback(host, &view_refusal(error));
+                return;
+            }
+        };
+        let dimension = host.dimension().to_owned();
+        with_core(|core| {
+            core.views.entry((dimension, pos)).or_default().view = view;
+        });
+        grid_readout(host, pos);
+        return;
+    }
+    if setting == "filter" {
+        // `filter [autocraftable] <on|off>`: with two words the first is the
+        // filter's name and the second its value; with one it is the value.
+        let parsed = match second {
+            Some(on_off) => runtime::AutocraftableFilter::parse(Some(value), on_off),
+            None => runtime::AutocraftableFilter::parse(None, value),
+        };
+        let filter = match parsed {
+            Ok(filter) => filter,
+            Err(error) => {
+                feedback(host, &view_refusal(error));
+                return;
+            }
+        };
+        let dimension = host.dimension().to_owned();
+        with_core(|core| {
+            core.views.entry((dimension, pos)).or_default().filter = filter;
+        });
+        grid_readout(host, pos);
+        return;
+    }
+    feedback(
+        host,
+        &format!(
+            "Unknown grid setting {setting}: use sort <quantity|name|id|last_modified> [asc|desc], page <n>, view <all|storable|craftable>, redstone <ignore|high|low> or filter [autocraftable] <on|off>."
+        ),
+    );
+}
+
 /// `/refinedstorage energy <pos> <amount>`: bring the network's buffer to
 /// `amount` FE through the controller's declared energy capability — an insert
 /// the way an FE cable fills it, an extract the way a consumer takes it. The
@@ -5565,8 +9556,42 @@ fn charge(host: &mut dyn ServerHost, pos: [i32; 3], amount: u32) {
 
 #[cfg(test)]
 mod tests {
-    use super::field;
-    use mod_api::{Compound, Tag};
+    use super::{DiskCapacity, SavedDisk, StorageComponent, field};
+    use mod_api::{Component, Compound, Tag};
+
+    /// The disk component saves its times in a list parallel to the stacks and
+    /// still reads every older shape (a compound with no times key; 0.2.10's
+    /// bare stack list).
+    #[test]
+    fn a_disk_component_round_trips_its_times_and_reads_the_old_shapes() {
+        let saved = SavedDisk {
+            capacity: Some(DiskCapacity::Items(1024)),
+            stacks: vec![Compound::new()],
+            times: vec![7],
+        };
+        let tag = StorageComponent.encode(saved);
+        let read = StorageComponent
+            .decode(&tag)
+            .expect("the component decodes");
+        assert_eq!(read.times, vec![7], "the times travel beside the stacks");
+
+        let mut old = Compound::new();
+        old.insert("capacity".into(), Tag::Long(1024));
+        old.insert(
+            "stacks".into(),
+            Tag::List(vec![Tag::Compound(Compound::new())]),
+        );
+        let read = StorageComponent
+            .decode(&Tag::Compound(old))
+            .expect("an old component decodes");
+        assert!(read.times.is_empty(), "an old disk reads no times");
+
+        let read = StorageComponent
+            .decode(&Tag::List(vec![Tag::Compound(Compound::new())]))
+            .expect("0.2.10's bare list decodes");
+        assert!(read.times.is_empty());
+        assert_eq!(read.capacity, None);
+    }
 
     /// The saved grid view is read back through [`field`], the lookup that
     /// replaced the SDK's `JavaString` (and with it the second path dependency

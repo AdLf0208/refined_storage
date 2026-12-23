@@ -5,13 +5,43 @@ A clean-room Rust port of **Refined Storage 2.0.9**
 
 - **Controller**: a network is online when its connected component holds one, with
   a 1,000 FE buffer, four energy levels, and a per-block charge (a network that
-  cannot pay does no work and says why);
-- **Cable**: carries the network between blocks, with its six connection states;
+  cannot pay does no work and says why) — in the base colour and 15 dyed
+  variants (upstream's 16 controller blocks; `light_blue` is the base
+  controller's model), every colour the same block entity and buffer, with a
+  dye recolouring one in a crafting table;
+- **Cable**: carries the network between blocks, with its six connection states,
+  in the base colour and 15 dyed variants (upstream's 16 cable blocks; the base
+  cable is gray's model) — two dyed cables join only when their colours match,
+  the base cable joins every colour, and a dye recolours one in a crafting table;
 - **Disk Drive**: nine slots of storage disks, opened with a right click;
+  `/refinedstorage drive <pos> [access|void|priority|redstone|filter|fuzzy <value>]`
+  reads and writes its saved configuration (access mode, void excess,
+  insert/extract priority, redstone mode, the filter's mode and fuzzy mode),
+  which applies to every disk it holds, and its saved filter entries gate what
+  those disks take: `filter add <resource>`, `filter remove <resource>` and
+  `filter clear` write that list. Its redstone mode (ignore, high or low) gates
+  whether the drive works at all, as upstream's network-node activeness does:
+  in HIGH with no redstone input, or LOW with one, the drive mirrors nothing, so
+  the network lists nothing and its comparator reads 0;
 - **Storage Disks**: 1k (1,024 items), 4k, 16k, 64k and the creative disk, whose
   capacity travels in the disk item's own component beside its contents (the
   creative one has no ceiling and never refuses an item);
-- **Grid**: a 9x6 menu that searches, withdraws and deposits across the network;
+- **Grid**: a 9x6 menu that searches, withdraws and deposits across the network,
+  in the base colour and 15 dyed variants (upstream's 16 grid blocks;
+  `light_blue` is the base grid's model) — every colour is the same grid, with
+  the same 54-slot view, and a dye recolours one in a crafting table;
+  `/refinedstorage grid <pos> sort <quantity|name|id|last_modified> [asc|desc]` orders the
+  view (upstream's sorting-type and sorting-direction side buttons; last modified reads
+  each resource's saved change time, newest first by default), and
+  `/refinedstorage grid <pos> page <n>` moves the 54-slot window over the whole sorted
+  view (upstream's scrollbar, which the pin's mod screen has no widget for), and
+  `/refinedstorage grid <pos> view <all|storable|craftable>` types the view (upstream's
+  view-type side button: the craftable view and the `filter autocraftable on` toggle are
+  refused, naming the missing autocrafting system, since no pattern or crafting queue
+  exists), and `/refinedstorage grid <pos> redstone <ignore|high|low>` writes the grid's
+  redstone mode (upstream's redstone-mode side button): in the wrong mode for its input
+  the grid's node is inactive, so its view lists nothing, a deposit is refused and its
+  comparator reads 0, while IGNORE always works;
 - **Wireless Transmitter**: joins a network through its facing side and answers
   whether a player may use that network — same dimension, online, within 16 blocks;
 - **Wireless Grid**: binds a transmitter's dimension and position into the item, then
@@ -35,13 +65,38 @@ A clean-room Rust port of **Refined Storage 2.0.9**
   fixed-capacity storage on the network, charged 2/4/6/8 FE/tick by tier, plus the
   creative block with no ceiling at 16 FE/tick. A grid on the same network lists what
   a block holds and deposits into it; breaking the block keeps its contents in the
-  dropped block item, and placing it again restores them;
+  dropped block item, and placing it again restores them.
+  `/refinedstorage storage <pos> redstone <ignore|high|low>` writes its redstone
+  mode (upstream's redstone-mode side button): in the wrong mode for its input the
+  block leaves the network, so a grid lists none of its items and refuses a deposit,
+  while IGNORE always works;
 - **Upgrades**: range (+8 blocks each, up to four) and creative range for the
   transmitter; speed (two ticks off the work interval, up to four) and stack
   (64 items per pass) for the machines;
+- **Crafting Grid / Pattern Grid**: network grids with a 3x3 crafting matrix, a
+  result slot and, for the pattern grid, a pattern input and encoded output (a
+  blank pattern is encoded from the matrix) — each in the base colour and 15
+  dyed variants, every colour the same menu over its own matrix, with a dye
+  recolouring one in a crafting table;
 - **The in-place disk upgrade**: a smaller disk and the next tier's storage part make
   that bigger disk in one crafting-table step — the contents come across with the
   destination's room, and the source disk's own part is returned.
+- **Comparators on the drive and the grid**: a comparator beside a drive reads
+  its disks' fullness and one beside a grid the network view's, on the same
+  0-15 scale vanilla gives a container (an empty storage 0, a half-full disk 8,
+  a full one 15, and a storage with no ceiling 15 always) - the storage changes
+  without the block's state changing, so the block tells the comparators to
+  read again;
+- **Detector**: compares a configured resource's network amount under
+  UNDER/EQUAL/ABOVE and writes a boolean `powered` signal, in the base colour and 15
+  dyed variants. Its `direction` is the face it points at: it joins the network on
+  every side but that face's opposite, its `waterlogged` state reads back, and the
+  jar's directional models turn with it. That signal is redstone too: 15 on every
+  face while powered, so dust beside it connects and takes the 15, a lamp down a
+  dust line lights, and a comparator reads the same value. Its menu has one
+  filter slot, the amount field (with a Set button and the six increments), the
+  mode button, which cycles UNDER -> EQUAL -> ABOVE, and the fuzzy button: off,
+  an entry is the exact resource key; on, the item id only.
 
 The crafting chain that reaches them (quartz enriched iron and copper, silicon,
 processors, the machine casing, cores, the storage parts and housing) is carried
@@ -56,8 +111,8 @@ spill instead of emptying it. The two energy commands (`/refinedstorage energy`,
 fills: the wireless grid, or nothing.
 
 The rest of the mod (crafters, the security manager, fluids, the portable grid,
-autocrafting, the filter menu on storage blocks, the coloured variants and the
-upgrades whose blocks are not ported)
+autocrafting, the filter screen on storage blocks, the other blocks' coloured
+variants, and the upgrades whose blocks are not ported)
 is the planned gap list in [notes.md](notes.md).
 
 One flat package, the SDK layout: `horizon-mod.toml` is the only manifest,

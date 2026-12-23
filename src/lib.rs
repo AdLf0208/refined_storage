@@ -25,10 +25,10 @@ mod runtime;
 mod support;
 
 use mod_api::{
-    self, BlockDropsEvent, ComponentTypesEvent, Flow, Hooks, HostSide, LevelHost, LootDropsEvent,
-    MenuClickedEvent, MenuClosedEvent, RegisterCommandsEvent, Registrar, RegistrationContext,
-    RightClickBlockEvent, RunModCommandEvent, ServerHost, ServerStartedEvent, ServerTickEvent,
-    WorldLifecycleEvent,
+    self, BlockDropsEvent, ClientHost, ComponentTypesEvent, Flow, Hooks, HostSide, LevelHost,
+    LootDropsEvent, MenuClickedEvent, MenuClosedEvent, RegisterCommandsEvent, Registrar,
+    RegistrationContext, RightClickBlockEvent, RunModCommandEvent, ScreenCharTypedPreEvent,
+    ScreenKeyPressedPreEvent, ServerHost, ServerStartedEvent, ServerTickEvent, WorldLifecycleEvent,
 };
 
 /// The mod holds no state of its own: everything the network needs is derived
@@ -109,5 +109,23 @@ impl Hooks for Mod {
     /// Each server tick: keep every open wireless grid's view current.
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         support::on_server_tick(host, event);
+    }
+
+    /// A character typed on a screen: the detector's amount field takes digits.
+    fn screen_char_typed_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut ScreenCharTypedPreEvent<'_>,
+    ) -> Flow {
+        support::on_screen_char(host, event)
+    }
+
+    /// A key pressed on a screen: the detector's amount field edits with it.
+    fn screen_key_pressed_pre(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut ScreenKeyPressedPreEvent<'_>,
+    ) -> Flow {
+        support::on_screen_key(host, event)
     }
 }

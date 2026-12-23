@@ -10,12 +10,32 @@
     "occludes": true
   },
   "state_properties": {
+    "direction": {
+      "type": "enum",
+      "values": ["north", "east", "south", "west", "up", "down"]
+    },
     "powered": {
+      "type": "boolean"
+    },
+    "waterlogged": {
       "type": "boolean"
     }
   },
   "default_state": {
-    "powered": "false"
+    "direction": "north",
+    "powered": "false",
+    "waterlogged": "false"
+  },
+  "shapes": {
+    "properties": ["direction"],
+    "values": {
+      "north": [[0, 0, 0, 1, 1, 0.3125]],
+      "east": [[0.6875, 0, 0, 1, 1, 1]],
+      "south": [[0, 0, 0.6875, 1, 1, 1]],
+      "west": [[0, 0, 0, 0.3125, 1, 1]],
+      "up": [[0, 0.6875, 0, 1, 1, 1]],
+      "down": [[0, 0, 0, 1, 0.3125, 1]]
+    }
   },
   "item": true
 }
